@@ -4,13 +4,17 @@
 
 ## English
 
-Three small Python tools for experimenting with models on an Ollama server. The default server is local and the script uses the Python standard library.
+Python tools for local text generation and searching your own files. Start with the standard-library commands and add an optional backend when you need it.
+
+[Tools and model catalog](CATALOG.md) lists the original sources, licenses, and commands to get started.
 
 | Command | Result |
 | --- | --- |
 | `inventory` | Markdown table of installed model tags, sizes, and quantization levels |
 | `compare` | Two answers to the same prompt, with first visible text and total time |
 | `run` | A Markdown report from a file with one prompt per non-empty line |
+| `ask` | One answer from Ollama or llama.cpp |
+| `search` | Ranked passages with source files and line numbers, using built-in word matching or an embedding backend |
 
 ### Quick start
 
@@ -20,9 +24,11 @@ Use Python 3.10 or later. Start Ollama if it is stopped, then run `inventory` to
 python3 local_ai_tools.py inventory
 python3 local_ai_tools.py compare MODEL_A MODEL_B --prompt "Explain a Python dictionary in one sentence."
 python3 local_ai_tools.py run MODEL_A prompts.txt --output runs.md
+python3 local_ai_tools.py ask MODEL_A --prompt "What is a Python dictionary?"
+python3 local_ai_tools.py search README.md --query "local server" --limit 3
 ```
 
-For a different server, put `--host http://127.0.0.1:11435` before the command. Add `--output report.md` to any command to save the report. `compare` and `run` accept `--max-tokens` to cap generation.
+For a different server, put `--host http://127.0.0.1:11435` before the command. Add `--output report.md` to any command to save the report. `compare`, `run`, and `ask` accept `--max-tokens` to cap generation. `search` takes a UTF-8 `.md` or `.txt` file or a directory containing those files. Its default `lexical` mode runs without a model, server, or network connection.
 
 Example comparison row with illustrative timings:
 
@@ -34,13 +40,17 @@ Timing starts when the request is sent. First visible text excludes thinking-onl
 
 ## Türkçe
 
-Ollama sunucusundaki modelleri denemek için üç küçük Python aracı. Varsayılan bağlantı yereldir ve komutlar Python’un standart kütüphanesiyle çalışır.
+Yerel modellerle metin üretmek ve kendi dosyalarında arama yapmak için Python araçları. Standart kütüphaneyle çalışan komutlarla başlayabilir, ihtiyaç duyduğunda başka bir altyapı ekleyebilirsin.
+
+[Araç ve model kataloğunda](CATALOG.md) özgün kaynaklar, lisanslar ve başlangıç komutları var.
 
 | Komut | Çıktı |
 | --- | --- |
 | `inventory` | Kurulu model etiketlerini, boyutlarını ve nicemleme düzeylerini gösteren Markdown tablosu |
 | `compare` | Aynı isteme verilen iki yanıt, ilk görünür metne kadar geçen süre ve toplam süre |
 | `run` | Her dolu satırında bir istem bulunan dosyadan üretilen Markdown raporu |
+| `ask` | Ollama veya llama.cpp üzerinden tek isteme bir yanıt |
+| `search` | Kelime eşleşmesine veya anlam benzerliğine göre sıralanmış metin parçaları, kaynak dosya ve satır numaraları |
 
 ### Hızlı başlangıç
 
@@ -50,8 +60,10 @@ Python 3.10 veya üzeri gerekir. Ollama kapalıysa aç, sonra makinede hangi eti
 python3 local_ai_tools.py inventory
 python3 local_ai_tools.py compare MODEL_A MODEL_B --prompt "Python sözlüğünü bir cümleyle açıkla."
 python3 local_ai_tools.py run MODEL_A prompts.txt --output yanitlar.md
+python3 local_ai_tools.py ask MODEL_A --prompt "Python sözlüğü nedir?"
+python3 local_ai_tools.py search README.md --query "yerel sunucu" --limit 3
 ```
 
-Başka bir sunucu için `--host http://127.0.0.1:11435` seçeneğini komuttan önce yaz. Her komutta `--output rapor.md` ile Markdown çıktısını dosyaya kaydedebilirsin. `compare` ve `run`, yanıt uzunluğunu sınırlamak için `--max-tokens` seçeneğini destekler.
+Başka bir sunucu için `--host http://127.0.0.1:11435` seçeneğini komuttan önce yaz. Her komutta `--output rapor.md` ile Markdown çıktısını dosyaya kaydedebilirsin. `compare`, `run` ve `ask` yanıt uzunluğunu sınırlamak için `--max-tokens` seçeneğini destekler. `search` bir UTF-8 `.md` veya `.txt` dosyasını ya da bunları içeren bir klasörü alır. Varsayılan `lexical` seçeneği model, sunucu ve internet bağlantısı gerektirmez.
 
 Süre, istek gönderildiğinde başlar. İlk görünür metin hesabına yalnızca düşünme verisi veya boşluk içeren parçalar girmez. Toplam süre, Ollama işlemin bittiğini bildirdiğinde durur. Modelin yüklenmesi ve önbellek durumu her iki ölçümü de etkileyebilir.

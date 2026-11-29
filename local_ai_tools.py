@@ -1,4 +1,4 @@
-"""Small command-line tools for an Ollama server."""
+"""Small command-line tools for local generation and document search."""
 
 import argparse
 import json
@@ -6,14 +6,17 @@ import math
 import re
 import sys
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from time import perf_counter
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
+from local_search import lexical_rank, read_passages, semantic_rank, sentence_embeddings
 
-class OllamaError(Exception):
+
+class BackendError(Exception):
     """A request failed or returned an unexpected response."""
 
 
@@ -24,10 +27,11 @@ class Generation:
     elapsed: float
 
 
-class Ollama:
-    def __init__(self, host: str, timeout: float):
+class JsonServer:
+    def __init__(self, host: str, timeout: float, name: str):
         self.host = host.rstrip("/")
         self.timeout = timeout
+        self.name = name
 
     def request(self, endpoint: str, payload: dict | None = None):
         data = json.dumps(payload).encode("utf-8") if payload is not None else None
@@ -38,19 +42,33 @@ class Ollama:
         except HTTPError as error:
             with error:
                 body = error.read(4096).decode("utf-8", errors="replace").strip()
-            raise OllamaError(f"Ollama returned HTTP {error.code}: {body or error.reason}") from error
+            raise BackendError(f"{self.name} returned HTTP {error.code}: {body or error.reason}") from error
         except URLError as error:
-            raise OllamaError(f"Could not reach Ollama at {self.host}: {error.reason}") from error
+            raise BackendError(f"Could not reach {self.name} at {self.host}: {error.reason}") from error
+
+    def json(self, endpoint: str, payload: dict | None = None) -> dict:
+        with self.request(endpoint, payload) as response:
+            return read_object(response.read(), self.name)
+
+
+class Ollama(JsonServer):
+    def __init__(self, host: str, timeout: float):
+        super().__init__(host, timeout, "Ollama")
 
     def models(self) -> list[dict]:
-        with self.request("/api/tags") as response:
-            models = read_object(response.read()).get("models")
+        models = self.json("/api/tags").get("models")
         if not isinstance(models, list) or any(
             not isinstance(model, dict) or not isinstance(model.get("name"), str)
             for model in models
         ):
-            raise OllamaError("Ollama returned an invalid model list.")
+            raise BackendError("Ollama returned an invalid model list.")
         return sorted(models, key=lambda model: model["name"].casefold())
+
+    def embed(self, model: str, texts: list[str]) -> list[list[float]]:
+        vectors = self.json("/api/embed", {"model": model, "input": texts}).get("embeddings")
+        if not isinstance(vectors, list) or len(vectors) != len(texts):
+            raise BackendError("Ollama returned an unexpected number of embeddings.")
+        return vectors
 
     def generate(self, model: str, prompt: str, max_tokens: int) -> Generation:
         payload = {"model": model, "prompt": prompt, "stream": True, "options": {"num_predict": max_tokens}}
@@ -61,27 +79,27 @@ class Ollama:
             for line in response:
                 if not line.strip():
                     continue
-                event = read_object(line)
+                event = read_object(line, self.name)
                 chunk = event.get("response", "")
                 if not isinstance(chunk, str):
-                    raise OllamaError("Ollama returned an invalid response fragment.")
+                    raise BackendError("Ollama returned an invalid response fragment.")
                 if first_text is None and chunk.strip():
                     first_text = perf_counter() - started
                 chunks.append(chunk)
                 if event.get("done") is True:
                     return Generation("".join(chunks), first_text, perf_counter() - started)
-        raise OllamaError(f"The response from {model} ended before Ollama reported completion.")
+        raise BackendError(f"The response from {model} ended before Ollama reported completion.")
 
 
-def read_object(raw: bytes) -> dict:
+def read_object(raw: bytes, name: str) -> dict:
     try:
         value = json.loads(raw)
-    except (ValueError, UnicodeError) as error:
-        raise OllamaError("Ollama returned invalid JSON.") from error
+    except ValueError as error:
+        raise BackendError(f"{name} returned invalid JSON.") from error
     if not isinstance(value, dict):
-        raise OllamaError("Ollama returned a JSON value instead of an object.")
+        raise BackendError(f"{name} returned a JSON value instead of an object.")
     if value.get("error"):
-        raise OllamaError(str(value["error"]))
+        raise BackendError(f"{name}: {value['error']}")
     return value
 
 
@@ -135,9 +153,49 @@ def inventory(ollama: Ollama, _args: argparse.Namespace) -> str:
     return "\n".join(lines)
 
 
+def ask(ollama: Ollama, args: argparse.Namespace) -> str:
+    if args.backend == "ollama":
+        text = ollama.generate(args.model, args.prompt, args.max_tokens).text
+    else:
+        server = JsonServer(args.host or "http://127.0.0.1:8080", args.timeout, "llama.cpp")
+        data = server.json("/v1/chat/completions", {
+            "model": args.model,
+            "messages": [{"role": "user", "content": args.prompt}],
+            "max_tokens": args.max_tokens,
+            "stream": False,
+        })
+        try:
+            text = data["choices"][0]["message"].get("content")
+        except (KeyError, IndexError, TypeError, AttributeError) as error:
+            raise BackendError("llama.cpp returned an invalid chat response.") from error
+        if text is not None and not isinstance(text, str):
+            raise BackendError("llama.cpp returned an invalid message body.")
+    return f"# Answer\n\nBackend: {args.backend}\n\n{fenced(text or '[No visible text]')}"
+
+
+def search(ollama: Ollama, args: argparse.Namespace) -> str:
+    passages = read_passages(args.path)
+    if args.backend == "lexical":
+        ranked = lexical_rank(args.query, passages)
+    else:
+        if args.backend == "sentence-transformers":
+            embed = sentence_embeddings(args.model)
+        else:
+            embed = partial(ollama.embed, args.model)
+        prefix_query = "search_query: " if args.nomic_prefixes else ""
+        prefix_passage = "search_document: " if args.nomic_prefixes else ""
+        ranked = semantic_rank(args.query, passages, embed, prefix_query, prefix_passage)
+    output = ["# Local search", f"Backend: {args.backend}", fenced(args.query)]
+    if not ranked:
+        output.append("No matching passages.")
+    for score, hit in ranked[:args.limit]:
+        output.extend([f"{hit.path} · lines {hit.start}–{hit.end} · score {score:.3f}", fenced(hit.text)])
+    return "\n\n".join(output)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--host", default="http://127.0.0.1:11434", help="Ollama server URL")
+    parser.add_argument("--host", help="override the selected backend's server URL")
     parser.add_argument("--timeout", type=float, default=120, help="socket timeout in seconds (default: 120)")
     commands = parser.add_subparsers(required=True)
     comparison = commands.add_parser("compare", help="send one prompt to two models")
@@ -150,27 +208,49 @@ def main(argv: list[str] | None = None) -> int:
     batch.set_defaults(handler=run_prompts)
     listing = commands.add_parser("inventory", help="list installed models as Markdown")
     listing.set_defaults(handler=inventory)
-    for command in (comparison, batch, listing):
+    question = commands.add_parser("ask", help="send one prompt to Ollama or llama.cpp")
+    question.add_argument("model")
+    question.add_argument("--prompt", required=True)
+    question.add_argument("--backend", choices=("ollama", "llama.cpp"), default="ollama")
+    question.set_defaults(handler=ask)
+    finder = commands.add_parser("search", help="find matching passages in local Markdown or text files")
+    finder.add_argument("path", type=Path)
+    finder.add_argument("--query", required=True)
+    finder.add_argument("--backend", choices=("lexical", "ollama", "sentence-transformers"), default="lexical")
+    finder.add_argument("--model", help="embedding model tag or cached model path")
+    finder.add_argument("--nomic-prefixes", action="store_true", help="use Nomic search task prefixes")
+    finder.add_argument("--limit", type=int, default=5)
+    finder.set_defaults(handler=search)
+    for command in (comparison, batch, listing, question, finder):
         command.add_argument("--output", type=Path, help="save Markdown to a file")
-    for command in (comparison, batch):
+    for command in (comparison, batch, question):
         command.add_argument("--max-tokens", type=int, default=256, help="generation limit (default: 256)")
     args = parser.parse_args(argv)
     try:
-        host = urlsplit(args.host)
-        if host.scheme not in ("http", "https") or not host.hostname or host.query or host.fragment:
-            parser.error("--host must be an HTTP(S) server URL without a query or fragment")
+        if args.host is not None:
+            host = urlsplit(args.host)
+            if host.scheme not in ("http", "https") or not host.hostname or host.query or host.fragment:
+                parser.error("--host must be an HTTP(S) server URL without a query or fragment")
         if not math.isfinite(args.timeout) or args.timeout <= 0:
             parser.error("--timeout must be a positive finite number")
         if hasattr(args, "max_tokens") and args.max_tokens < 1:
             parser.error("--max-tokens must be positive")
-        if args.handler is compare and not args.prompt.strip():
+        if hasattr(args, "prompt") and not args.prompt.strip():
             parser.error("--prompt must contain visible text")
-        markdown = args.handler(Ollama(args.host, args.timeout), args) + "\n"
+        if args.handler is search:
+            if not args.query.strip() or args.limit < 1:
+                parser.error("--query must contain text and --limit must be positive")
+            if args.backend != "lexical" and not args.model:
+                parser.error("--model is required for embedding backends")
+            if args.backend == "lexical" and (args.model or args.nomic_prefixes):
+                parser.error("--model and --nomic-prefixes require an embedding backend")
+        ollama = Ollama(args.host or "http://127.0.0.1:11434", args.timeout)
+        markdown = args.handler(ollama, args) + "\n"
         if args.output:
             args.output.write_text(markdown, encoding="utf-8")
         else:
             sys.stdout.write(markdown)
-    except (OllamaError, OSError, ValueError) as error:
+    except (BackendError, OSError, ValueError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
     return 0

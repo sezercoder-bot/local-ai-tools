@@ -1,0 +1,2 @@
+Explain why Python dictionaries are useful in one sentence.
+Give one practical example of a command-line tool.

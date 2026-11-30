@@ -13,6 +13,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
+from local_checks import CheckReport, inspect_csv, load_cases
 from local_search import lexical_rank, read_passages, semantic_rank, sentence_embeddings
 
 
@@ -193,6 +194,34 @@ def search(ollama: Ollama, args: argparse.Namespace) -> str:
     return "\n\n".join(output)
 
 
+def check_csv(_ollama: Ollama, args: argparse.Namespace) -> CheckReport:
+    records, findings = inspect_csv(args.file, args.delimiter, args.required, args.key, args.date)
+    report = ["# CSV check", f"Records checked: {records}", f"Findings: {len(findings)}"]
+    if findings:
+        rows = ["| Source line | Finding |", "| ---: | --- |"]
+        rows.extend(f"| {line} | {cell(issue)} |" for line, issue in findings)
+        report.append("\n".join(rows))
+    return CheckReport("\n\n".join(report), not findings)
+
+
+def evaluate(ollama: Ollama, args: argparse.Namespace) -> CheckReport:
+    cases = load_cases(args.file)
+    passed = 0
+    details = []
+    for case in cases:
+        answer = ollama.generate(args.model, case.prompt, args.max_tokens).text
+        matched = case.matches(answer)
+        passed += matched
+        status = "PASS" if matched else "FAIL"
+        details.extend([
+            f"## {status} · {cell(case.label)}",
+            f"Expected ({case.match})\n\n{fenced(case.expected)}",
+            f"Observed\n\n{fenced(answer or '[No visible text]')}",
+        ])
+    report = ["# Prompt evaluation", f"Model: {args.model}", f"Passed: {passed}/{len(cases)}", *details]
+    return CheckReport("\n\n".join(report), passed == len(cases))
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", help="override the selected backend's server URL")
@@ -221,9 +250,20 @@ def main(argv: list[str] | None = None) -> int:
     finder.add_argument("--nomic-prefixes", action="store_true", help="use Nomic search task prefixes")
     finder.add_argument("--limit", type=int, default=5)
     finder.set_defaults(handler=search)
-    for command in (comparison, batch, listing, question, finder):
+    csv_check = commands.add_parser("csv-check", help="check CSV structure, fields, keys, and dates")
+    csv_check.add_argument("file", type=Path)
+    csv_check.add_argument("--delimiter", default=",")
+    csv_check.add_argument("--required", action="append", default=[], metavar="COLUMN")
+    csv_check.add_argument("--key", action="append", default=[], metavar="COLUMN")
+    csv_check.add_argument("--date", action="append", default=[], metavar="COLUMN")
+    csv_check.set_defaults(handler=check_csv)
+    evaluation = commands.add_parser("eval", help="check model answers against a JSON Lines case file")
+    evaluation.add_argument("model")
+    evaluation.add_argument("file", type=Path)
+    evaluation.set_defaults(handler=evaluate)
+    for command in (comparison, batch, listing, question, finder, csv_check, evaluation):
         command.add_argument("--output", type=Path, help="save Markdown to a file")
-    for command in (comparison, batch, question):
+    for command in (comparison, batch, question, evaluation):
         command.add_argument("--max-tokens", type=int, default=256, help="generation limit (default: 256)")
     args = parser.parse_args(argv)
     try:
@@ -244,8 +284,13 @@ def main(argv: list[str] | None = None) -> int:
                 parser.error("--model is required for embedding backends")
             if args.backend == "lexical" and (args.model or args.nomic_prefixes):
                 parser.error("--model and --nomic-prefixes require an embedding backend")
+        if args.handler in (check_csv, evaluate) and args.output:
+            same_path = args.output.resolve() == args.file.resolve()
+            if same_path or (args.output.exists() and args.file.exists() and args.output.samefile(args.file)):
+                parser.error("--output must differ from the input file")
         ollama = Ollama(args.host or "http://127.0.0.1:11434", args.timeout)
-        markdown = args.handler(ollama, args) + "\n"
+        result = args.handler(ollama, args)
+        markdown = (result.markdown if isinstance(result, CheckReport) else result) + "\n"
         if args.output:
             args.output.write_text(markdown, encoding="utf-8")
         else:
@@ -253,7 +298,7 @@ def main(argv: list[str] | None = None) -> int:
     except (BackendError, OSError, ValueError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
-    return 0
+    return 3 if isinstance(result, CheckReport) and not result.passed else 0
 
 
 if __name__ == "__main__":

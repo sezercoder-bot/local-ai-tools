@@ -1,0 +1,2 @@
+{"id":"addition","prompt":"Return only the numeral for 2 plus 2.","expected":"4"}
+{"id":"definition","prompt":"In one English sentence, define what a Python dictionary stores.","expected":"key","match":"contains"}

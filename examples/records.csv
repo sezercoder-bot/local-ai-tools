@@ -1,0 +1,4 @@
+id,email,joined_at
+alpha,demo@example.invalid,2026-01-14
+beta,,2026-02-30
+alpha,other@example.invalid,2026-03-05

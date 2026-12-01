@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -12,12 +13,13 @@ import (
 )
 
 var ignoredDirs = map[string]bool{
-	".git":         true,
-	"node_modules": true,
-	"__pycache__":  true,
-	".venv":        true,
-	"dist":         true,
-	"build":        true,
+	".git":          true,
+	"node_modules":  true,
+	"__pycache__":   true,
+	".venv":         true,
+	"dist":          true,
+	"build":         true,
+	".pytest_cache": true,
 }
 
 type TreeResult struct {
@@ -26,6 +28,32 @@ type TreeResult struct {
 	Count     int      `json:"count"`
 	Truncated bool     `json:"truncated"`
 	Entries   []string `json:"entries"`
+}
+
+type GrepHit struct {
+	File    string `json:"file"`
+	Line    int    `json:"line"`
+	Snippet string `json:"snippet"`
+}
+
+type GrepResult struct {
+	Query     string    `json:"query"`
+	Count     int       `json:"count"`
+	Truncated bool      `json:"truncated"`
+	Matches   []GrepHit `json:"matches"`
+}
+
+type ExtStat struct {
+	Extension string `json:"extension"`
+	Files     int    `json:"files"`
+	Lines     int    `json:"lines"`
+}
+
+type StatsResult struct {
+	Root       string    `json:"root"`
+	TotalFiles int       `json:"total_files"`
+	TotalLines int       `json:"total_lines"`
+	ByExt      []ExtStat `json:"by_extension"`
 }
 
 func scanTree(root string, maxDepth, maxEntries int) (TreeResult, error) {
@@ -44,10 +72,7 @@ func scanTree(root string, maxDepth, maxEntries int) (TreeResult, error) {
 	var entries []string
 	truncated := false
 	err = filepath.WalkDir(absRoot, func(path string, d fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return nil
-		}
-		if path == absRoot {
+		if walkErr != nil || path == absRoot {
 			return nil
 		}
 		rel, err := filepath.Rel(absRoot, path)
@@ -88,9 +113,138 @@ func scanTree(root string, maxDepth, maxEntries int) (TreeResult, error) {
 	}, nil
 }
 
+func fastGrep(root, query string, limit int) (GrepResult, error) {
+	if strings.TrimSpace(query) == "" {
+		return GrepResult{}, fmt.Errorf("query must not be empty")
+	}
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		return GrepResult{}, err
+	}
+	needle := strings.ToLower(query)
+	var hits []GrepHit
+	truncated := false
+
+	err = filepath.WalkDir(absRoot, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if ignoredDirs[d.Name()] {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil || info.Size() > 2*1024*1024 {
+			return nil
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			return nil
+		}
+		defer f.Close()
+
+		rel, _ := filepath.Rel(absRoot, path)
+		scanner := bufio.NewScanner(f)
+		lineNo := 0
+		for scanner.Scan() {
+			lineNo++
+			line := scanner.Text()
+			if strings.Contains(strings.ToLower(line), needle) {
+				snippet := strings.TrimSpace(line)
+				if len(snippet) > 180 {
+					snippet = snippet[:180]
+				}
+				hits = append(hits, GrepHit{
+					File:    filepath.ToSlash(rel),
+					Line:    lineNo,
+					Snippet: snippet,
+				})
+				if len(hits) >= limit {
+					truncated = true
+					return fs.SkipAll
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return GrepResult{}, err
+	}
+	return GrepResult{Query: query, Count: len(hits), Truncated: truncated, Matches: hits}, nil
+}
+
+func repoStats(root string) (StatsResult, error) {
+	absRoot, err := filepath.Abs(root)
+	if err != nil {
+		return StatsResult{}, err
+	}
+	counts := map[string]*ExtStat{}
+	totalFiles := 0
+	totalLines := 0
+
+	err = filepath.WalkDir(absRoot, func(path string, d fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return nil
+		}
+		if d.IsDir() {
+			if ignoredDirs[d.Name()] {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil || info.Size() > 2*1024*1024 {
+			return nil
+		}
+		ext := strings.ToLower(filepath.Ext(d.Name()))
+		if ext == "" {
+			ext = "(no-ext)"
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			return nil
+		}
+		lines := 0
+		scanner := bufio.NewScanner(f)
+		for scanner.Scan() {
+			lines++
+		}
+		_ = f.Close()
+
+		stat, ok := counts[ext]
+		if !ok {
+			stat = &ExtStat{Extension: ext}
+			counts[ext] = stat
+		}
+		stat.Files++
+		stat.Lines += lines
+		totalFiles++
+		totalLines += lines
+		return nil
+	})
+	if err != nil {
+		return StatsResult{}, err
+	}
+
+	byExt := make([]ExtStat, 0, len(counts))
+	for _, s := range counts {
+		byExt = append(byExt, *s)
+	}
+	sort.Slice(byExt, func(i, j int) bool { return byExt[i].Lines > byExt[j].Lines })
+	return StatsResult{Root: absRoot, TotalFiles: totalFiles, TotalLines: totalLines, ByExt: byExt}, nil
+}
+
+func printJSON(v any) {
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(v)
+}
+
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: lat-core tree [--root .] [--max-depth 3] [--limit 100]")
+		fmt.Fprintln(os.Stderr, "usage: lat-core <tree|grep|stats> [flags]")
 		os.Exit(2)
 	}
 	switch os.Args[1] {
@@ -105,9 +259,29 @@ func main() {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			os.Exit(1)
 		}
-		enc := json.NewEncoder(os.Stdout)
-		enc.SetIndent("", "  ")
-		_ = enc.Encode(res)
+		printJSON(res)
+	case "grep":
+		cmd := flag.NewFlagSet("grep", flag.ExitOnError)
+		root := cmd.String("root", ".", "root directory to search")
+		query := cmd.String("query", "", "case-insensitive search text")
+		limit := cmd.Int("limit", 30, "maximum matches to return")
+		_ = cmd.Parse(os.Args[2:])
+		res, err := fastGrep(*root, *query, *limit)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			os.Exit(1)
+		}
+		printJSON(res)
+	case "stats":
+		cmd := flag.NewFlagSet("stats", flag.ExitOnError)
+		root := cmd.String("root", ".", "root directory to analyze")
+		_ = cmd.Parse(os.Args[2:])
+		res, err := repoStats(*root)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			os.Exit(1)
+		}
+		printJSON(res)
 	default:
 		fmt.Fprintf(os.Stderr, "unknown subcommand: %s\n", os.Args[1])
 		os.Exit(2)

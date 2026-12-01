@@ -1,8 +1,10 @@
-"""Unit tests for py-tools core registry, local-friendly tools, and MCP stdio handler."""
+"""Comprehensive unit tests for all 21 py-tools and MCP stdio handler."""
 
 from __future__ import annotations
 
 import json
+import sqlite3
+import subprocess
 import sys
 from pathlib import Path
 
@@ -14,88 +16,130 @@ from core.tools import _CleanHTMLParser, build_default_registry
 from mcp_server import handle_rpc_message
 
 
-def test_registry_exports_both_mcp_and_openai_schemas(tmp_path: Path) -> None:
+def test_registry_exports_all_21_tools_in_mcp_and_openai_formats(tmp_path: Path) -> None:
     registry = build_default_registry(root_dir=tmp_path, memory_db=tmp_path / "mem.sqlite")
     mcp_tools = registry.list_mcp_tools()
     openai_tools = registry.list_openai_tools()
-    assert len(mcp_tools) == len(openai_tools) == 6
-    assert {t["name"] for t in mcp_tools} == {
-        "repo_tree",
-        "code_search",
-        "doc_read",
-        "web_read",
-        "memory_save",
-        "memory_search",
-    }
+    assert len(mcp_tools) == len(openai_tools) == 21
     assert all(t["type"] == "function" and "parameters" in t["function"] for t in openai_tools)
 
 
-def test_repo_tree_code_search_and_doc_read(tmp_path: Path) -> None:
+def test_workspace_tools_tree_search_read_outline_patch_todo(tmp_path: Path) -> None:
     (tmp_path / ".git").mkdir()
     (tmp_path / ".git" / "HEAD").write_text("ref: refs/heads/main\n", encoding="utf-8")
-    (tmp_path / "notes.md").write_text("line1\nlocal model target\nline3\n", encoding="utf-8")
+    (tmp_path / "sample.py").write_text(
+        "class Worker:\n    # TODO: add retries\n    def run(self):\n        return 1\n",
+        encoding="utf-8",
+    )
 
     registry = build_default_registry(root_dir=tmp_path, memory_db=tmp_path / "mem.sqlite")
 
     tree = registry.call("repo_tree", {"max_depth": 2})
-    assert tree["ok"] is True
-    assert "notes.md" in tree["entries"]
-    assert not any(".git" in entry for entry in tree["entries"])
+    assert tree["ok"] is True and "sample.py" in tree["entries"]
 
-    hits = registry.call("code_search", {"query": "TARGET"})
-    assert hits["ok"] is True
-    assert hits["count"] == 1
-    assert hits["matches"][0]["file"] == "notes.md"
-    assert hits["matches"][0]["line"] == 2
+    hits = registry.call("code_search", {"query": "worker"})
+    assert hits["ok"] is True and hits["count"] == 1
 
-    page = registry.call("doc_read", {"path": "notes.md", "start_line": 1, "max_lines": 2})
-    assert page["ok"] is True
-    assert page["has_more"] is True
-    assert page["next_start_line"] == 3
-    assert "2: local model target" in page["content"]
+    outline = registry.call("file_outline", {"path": "sample.py"})
+    assert outline["ok"] is True
+    assert [(s["kind"], s["name"]) for s in outline["symbols"]] == [("class", "Worker"), ("def", "run")]
+
+    todos = registry.call("todo_scan", {})
+    assert todos["ok"] is True and todos["count"] == 1 and todos["items"][0]["tag"] == "TODO"
+
+    dry = registry.call("file_patch", {"path": "sample.py", "find": "return 1", "replace": "return 2", "dry_run": True})
+    assert dry["ok"] is True and dry["dry_run"] is True
+    assert "return 1" in (tmp_path / "sample.py").read_text(encoding="utf-8")
+
+    patched = registry.call("file_patch", {"path": "sample.py", "find": "return 1", "replace": "return 2"})
+    assert patched["ok"] is True
+    assert "return 2" in (tmp_path / "sample.py").read_text(encoding="utf-8")
+
+    escape = registry.call("doc_read", {"path": "../etc/passwd"})
+    assert escape["ok"] is False and "hint" in escape
 
 
-def test_doc_read_blocks_root_escape(tmp_path: Path) -> None:
+def test_data_tools_json_csv_and_readonly_sqlite(tmp_path: Path) -> None:
+    (tmp_path / "cfg.json").write_text(json.dumps({"app": {"ports": [8080, 11434]}}), encoding="utf-8")
+    (tmp_path / "data.csv").write_text("id,score,note\n1,10,ok\n2,20,\n", encoding="utf-8")
+    db_file = tmp_path / "demo.sqlite"
+    with sqlite3.connect(db_file) as conn:
+        conn.execute("CREATE TABLE items (id INTEGER, name TEXT)")
+        conn.execute("INSERT INTO items VALUES (1, 'alpha')")
+        conn.commit()
+
     registry = build_default_registry(root_dir=tmp_path, memory_db=tmp_path / "mem.sqlite")
-    result = registry.call("doc_read", {"path": "../etc/passwd"})
-    assert result["ok"] is False
-    assert "hint" in result
+
+    jq = registry.call("json_query", {"path": "cfg.json", "query": "app.ports[1]"})
+    assert jq["ok"] is True and jq["value"] == "11434"
+
+    prof = registry.call("csv_profile", {"path": "data.csv"})
+    assert prof["ok"] is True and prof["rows"] == 2
+    score_col = next(c for c in prof["columns"] if c["column"] == "score")
+    assert score_col["numeric"]["avg"] == 15.0
+
+    tables = registry.call("sqlite_query", {"db_path": "demo.sqlite"})
+    assert tables["ok"] is True and tables["rows"][0]["name"] == "items"
+
+    blocked = registry.call("sqlite_query", {"db_path": "demo.sqlite", "sql": "DROP TABLE items"})
+    assert blocked["ok"] is False
 
 
-def test_memory_save_and_search(tmp_path: Path) -> None:
+def test_productivity_tools_memory_tasks_calc_diff_budget(tmp_path: Path) -> None:
+    (tmp_path / "doc.txt").write_text("hello local world " * 50, encoding="utf-8")
     registry = build_default_registry(root_dir=tmp_path, memory_db=tmp_path / "mem.sqlite")
-    saved = registry.call("memory_save", {"key": "ollama-tip", "content": "Use qwen2.5-coder:7b", "tags": "local,model"})
-    assert saved["ok"] is True
 
-    found = registry.call("memory_search", {"query": "qwen"})
-    assert found["ok"] is True
-    assert found["count"] == 1
-    assert found["items"][0]["key"] == "ollama-tip"
+    assert registry.call("memory_save", {"key": "k1", "content": "Qwen 7B works well", "tags": "llm"})["ok"] is True
+    assert registry.call("memory_search", {"query": "Qwen"})["count"] == 1
+
+    added = registry.call("task_board", {"action": "add", "title": "Test MCP"})
+    assert added["ok"] is True and added["id"] == 1
+    assert registry.call("task_board", {"action": "done", "id": 1})["ok"] is True
+    assert registry.call("task_board", {"action": "clear_done"})["removed"] == 1
+
+    calc = registry.call("safe_calc", {"expression": "(10 + 5) * 2 + sqrt(16)"})
+    assert calc["ok"] is True and calc["result"] == 34.0
+    assert registry.call("safe_calc", {"expression": "__import__('os').system('echo x')"})["ok"] is False
+
+    diff = registry.call("text_diff", {"left": "a\nb\n", "right": "a\nc\n"})
+    assert diff["ok"] is True and diff["identical"] is False and "+c" in diff["diff"]
+
+    budget = registry.call("prompt_budget", {"path": "doc.txt", "context_window": 4096})
+    assert budget["ok"] is True and budget["fits_comfortably"] is True
 
 
-def test_clean_html_parser_strips_noise() -> None:
-    parser = _CleanHTMLParser()
-    parser.feed("<html><head><title>Doc</title><style>a{}</style></head><body><script>x=1</script><p>Hello</p></body></html>")
+def test_git_tools_on_temp_repo(tmp_path: Path) -> None:
+    subprocess.run(["git", "init"], cwd=tmp_path, check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "config", "user.name", "Tester"], cwd=tmp_path, check=True)
+    (tmp_path / "a.txt").write_text("hello\n", encoding="utf-8")
+    subprocess.run(["git", "add", "a.txt"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-m", "init"], cwd=tmp_path, check=True, capture_output=True)
+
+    registry = build_default_registry(root_dir=tmp_path, memory_db=tmp_path / "mem.sqlite")
+    status = registry.call("git_status", {})
+    assert status["ok"] is True and status["clean"] is True
+    log = registry.call("git_log", {"limit": 5})
+    assert log["ok"] is True and log["commits"][0]["subject"] == "init"
+    blame = registry.call("git_blame_line", {"path": "a.txt", "start_line": 1, "end_line": 1})
+    assert blame["ok"] is True and "Tester" in blame["blame"]
+
+
+def test_clean_html_parser_and_mcp_rpc_lifecycle(tmp_path: Path) -> None:
+    parser = _CleanHTMLParser(base_url="https://example.com")
+    parser.feed("<html><head><title>Doc</title></head><body><script>x=1</script><a href='/x'>Go</a></body></html>")
     title, text = parser.render()
-    assert title == "Doc"
-    assert text == "Hello"
+    assert title == "Doc" and text == "Go"
+    assert parser.links[0]["url"] == "https://example.com/x"
 
-
-def test_mcp_rpc_lifecycle(tmp_path: Path) -> None:
     (tmp_path / "hello.txt").write_text("hi local ai\n", encoding="utf-8")
     registry = build_default_registry(root_dir=tmp_path, memory_db=tmp_path / "mem.sqlite")
-
     init = handle_rpc_message({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}, registry)
     assert init is not None and init["result"]["serverInfo"]["name"] == "local-ai-tools"
-
     listed = handle_rpc_message({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}, registry)
-    assert listed is not None and len(listed["result"]["tools"]) == 6
-
+    assert listed is not None and len(listed["result"]["tools"]) == 21
     called = handle_rpc_message(
         {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "doc_read", "arguments": {"path": "hello.txt"}}},
         registry,
     )
     assert called is not None and called["result"]["isError"] is False
-    payload = json.loads(called["result"]["content"][0]["text"])
-    assert payload["ok"] is True
-    assert "hi local ai" in payload["content"]

@@ -6,7 +6,7 @@
 
 A hybrid (**Python + Go + TypeScript**) toolkit for local AI models — combining zero-dependency CLI utilities with **local-model-friendly agent tools** exposed over both **MCP (Model Context Protocol)** and **Ollama / OpenAI-compatible tool calling**.
 
-[Tools and model catalog](CATALOG.md) lists upstream runtimes, licenses, and model recipes.
+[Tools & Agent Catalog (30+ tools)](TOOLS_CATALOG.md) · [Upstream Models & Runtimes](CATALOG.md)
 
 ### Hybrid Architecture
 
@@ -22,17 +22,16 @@ local-ai-tools/
     └── mcp-config.example.json
 ```
 
-### Local-Model Agent Tools (`packages/py-tools`)
+### Local-Model Agent Tools (`packages/py-tools` — 21 Built-in Tools)
 
-Designed specifically for 7B–32B local models with flat parameters, automatic context-safe pagination, and actionable error hints:
+Designed specifically for 7B–32B local models with flat parameters, automatic context-safe pagination, and actionable error hints. See the full [Tools & Agent Catalog](TOOLS_CATALOG.md) for all 30+ tools across Python, Go, and TypeScript.
 
-| Tool | Popular Alternative | Purpose |
-| --- | --- | --- |
-| `repo_tree` | Claude Code / Cursor explorer | Bounded project tree (ignores `.git`, `node_modules`, `__pycache__`) |
-| `code_search` | IDE / ripgrep search | Case-insensitive text/symbol search with file paths and line numbers |
-| `doc_read` | Context-safe file reader | Paginated, line-numbered UTF-8 file reading scoped to the workspace root |
-| `web_read` | Jina Reader / Perplexity fetch | Fetches HTTP(S) pages, strips scripts/styles/nav, and returns paginated plain text |
-| `memory_save` / `memory_search` | Local long-term memory | Zero-setup SQLite note storage and keyword recall |
+| Category | Included Tools |
+| --- | --- |
+| **Workspace & Code** | `repo_tree`, `code_search`, `doc_read`, `file_outline`, `file_patch`, `todo_scan` |
+| **Git & PR Review** | `git_status`, `git_diff`, `git_log`, `git_blame_line` |
+| **Web, Data & DB** | `web_read`, `web_links`, `json_query`, `csv_profile`, `sqlite_query` |
+| **Memory & Utilities** | `memory_save`, `memory_search`, `task_board`, `safe_calc`, `text_diff`, `prompt_budget` |
 
 #### Run as an MCP Server (LM Studio, Open WebUI, Cline, Claude Desktop, Antigravity)
 
@@ -102,7 +101,7 @@ For a different server, put `--host http://127.0.0.1:11435` before the command. 
 
 Yerel yapay zeka modelleri için **hibrit (Python + Go + TypeScript)** araç seti. Sıfır bağımlılıklı klasik CLI araçlarını, hem **MCP (Model Context Protocol)** hem de **Ollama / OpenAI-uyumlu tool calling** üzerinden çalışan **yerel modellere uyarlanmış ajan araçlarıyla** birleştirir.
 
-[Araç ve model kataloğunda](CATALOG.md) özgün kaynaklar, lisanslar ve başlangıç komutları bulunur.
+[Araç ve Ajan Kataloğu (30+ araç)](TOOLS_CATALOG.md) · [Model ve Çalışma Zamanı Kataloğu](CATALOG.md)
 
 ### Hibrit Mimari
 
@@ -118,17 +117,16 @@ local-ai-tools/
     └── mcp-config.example.json
 ```
 
-### Yerel Modellere Uyarlanmış Ajan Araçları (`packages/py-tools`)
+### Yerel Modellere Uyarlanmış Ajan Araçları (`packages/py-tools` — 21 Hazır Araç)
 
-7B–32B boyutundaki yerel modellerin bağlam penceresini taşırmadan güvenilir şekilde çağırabilmesi için sade şemalar, otomatik sayfalama ve yol gösterici hata mesajlarıyla tasarlandı:
+7B–32B boyutundaki yerel modellerin bağlam penceresini taşırmadan güvenilir şekilde çağırabilmesi için sade şemalar, otomatik sayfalama ve yol gösterici hata mesajlarıyla tasarlandı. Python, Go ve TypeScript'teki 30+ aracın tamamı için [Araç ve Ajan Kataloğuna](TOOLS_CATALOG.md) göz atabilirsin.
 
-| Araç | Popüler Alternatifi | Ne Yapar? |
-| --- | --- | --- |
-| `repo_tree` | Claude Code / Cursor gezgini | Proje dosya ağacını çıkarır (`.git`, `node_modules`, `__pycache__` hariç) |
-| `code_search` | IDE / ripgrep araması | Kod ve metin dosyalarında dosya yolu + satır numaralı hızlı arama |
-| `doc_read` | Güvenli dosya okuyucu | Çalışma klasörü içinde satır numaralı ve sayfalamalı UTF-8 dosya okuma |
-| `web_read` | Jina Reader / Perplexity okuyucu | HTTP(S) sayfalarından script/style/menü gürültüsünü temizleyip sayfalamalı metin döner |
-| `memory_save` / `memory_search` | Yerel uzun süreli hafıza | Kurulumsuz SQLite not kaydetme ve anahtar kelimeyle geri çağırma |
+| Kategori | Dahil Edilen Araçlar |
+| --- | --- |
+| **Kod & Çalışma Alanı** | `repo_tree`, `code_search`, `doc_read`, `file_outline`, `file_patch`, `todo_scan` |
+| **Git & İnceleme** | `git_status`, `git_diff`, `git_log`, `git_blame_line` |
+| **Web, Veri & Veritabanı** | `web_read`, `web_links`, `json_query`, `csv_profile`, `sqlite_query` |
+| **Hafıza & Yardımcılar** | `memory_save`, `memory_search`, `task_board`, `safe_calc`, `text_diff`, `prompt_budget` |
 
 #### MCP Sunucusu Olarak Çalıştır (LM Studio, Open WebUI, Cline, Claude Desktop, Antigravity)
 

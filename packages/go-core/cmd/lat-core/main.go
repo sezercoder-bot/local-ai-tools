@@ -147,6 +147,7 @@ func fastGrep(root, query string, limit int) (GrepResult, error) {
 
 		rel, _ := filepath.Rel(absRoot, path)
 		scanner := bufio.NewScanner(f)
+		scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 		lineNo := 0
 		for scanner.Scan() {
 			lineNo++
@@ -208,6 +209,7 @@ func repoStats(root string) (StatsResult, error) {
 		}
 		lines := 0
 		scanner := bufio.NewScanner(f)
+		scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 		for scanner.Scan() {
 			lines++
 		}

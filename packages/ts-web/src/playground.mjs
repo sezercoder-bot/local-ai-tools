@@ -18,15 +18,16 @@ const HOST = "127.0.0.1";
 function runPython(args) {
   return new Promise((resolve, reject) => {
     execFile("python3", [RUNNER, "--root", REPO_ROOT, ...args], { maxBuffer: 2 * 1024 * 1024 }, (err, stdout, stderr) => {
-      if (stdout && stdout.trim().startsWith("{") || stdout.trim().startsWith("[")) {
+      const trimmed = (stdout || "").trim();
+      if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
         try {
-          return resolve(JSON.parse(stdout));
+          return resolve(JSON.parse(trimmed));
         } catch {
           // fall through
         }
       }
       if (err) return reject(new Error(stderr || err.message));
-      resolve({ raw: stdout });
+      resolve({ raw: stdout || "" });
     });
   });
 }

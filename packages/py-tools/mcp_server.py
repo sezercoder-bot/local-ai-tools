@@ -91,8 +91,11 @@ def serve_stdio(registry: ToolRegistry) -> int:
             else:
                 reply = handle_rpc_message(message, registry)
         if reply is not None:
-            sys.stdout.write(json.dumps(reply, ensure_ascii=False) + "\n")
-            sys.stdout.flush()
+            try:
+                sys.stdout.write(json.dumps(reply, ensure_ascii=False) + "\n")
+                sys.stdout.flush()
+            except BrokenPipeError:
+                return 0
     return 0
 
 

@@ -134,16 +134,14 @@ def register_extra_tools(registry: ToolRegistry, root: Path) -> None:
 
     def port_check(args: dict[str, Any]) -> dict[str, Any]:
         custom_port = args.get("port")
-        targets = (
-            [{"name": f"localhost:{int(custom_port)}", "port": int(custom_port)}]
-            if custom_port is not None
-            else KNOWN_LOCAL_LLM_PORTS
-        )
+        if custom_port is not None:
+            parsed_port = clamp_int(custom_port, default=0, minimum=1, maximum=65535)
+            targets = [{"name": f"localhost:{parsed_port}", "port": parsed_port}]
+        else:
+            targets = KNOWN_LOCAL_LLM_PORTS
         results = []
         for item in targets:
             port = item["port"]
-            if not (1 <= port <= 65535):
-                raise ToolError(f"Invalid port: {port}")
             with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
                 sock.settimeout(0.25)
                 is_open = sock.connect_ex(("127.0.0.1", port)) == 0

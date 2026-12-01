@@ -54,6 +54,9 @@ class ToolRegistry:
     def names(self) -> list[str]:
         return list(self._tools.keys())
 
+    def keep_only(self, allowed: set[str]) -> None:
+        self._tools = {name: spec for name, spec in self._tools.items() if name in allowed}
+
     def list_mcp_tools(self) -> list[dict[str, Any]]:
         return [spec.to_mcp() for spec in self._tools.values()]
 

@@ -103,8 +103,14 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run local-ai-tools as an MCP stdio server.")
     parser.add_argument("--root", type=Path, default=Path("."), help="Workspace root directory for file tools")
     parser.add_argument("--memory-db", type=Path, default=None, help="SQLite file path for local memory")
+    parser.add_argument(
+        "--profile",
+        choices=("all", "minimal", "coding", "data", "remote"),
+        default="all",
+        help="Tool profile to expose (smaller profiles improve 7B-8B local model accuracy)",
+    )
     args = parser.parse_args(argv)
-    registry = build_default_registry(root_dir=args.root, memory_db=args.memory_db)
+    registry = build_default_registry(root_dir=args.root, memory_db=args.memory_db, profile=args.profile)
     return serve_stdio(registry)
 
 

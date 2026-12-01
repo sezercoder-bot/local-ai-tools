@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Token-protected Remote Control Gateway + mobile-friendly EN/TR UI for local AI models."""
+"""Token-protected Remote Control Gateway + mobile-friendly EN/TR UI for local AI models & all 40 tools."""
 
 from __future__ import annotations
 
@@ -37,19 +37,24 @@ REMOTE_HTML = """<!doctype html>
     .card { background:var(--card); border:1px solid var(--border); border-radius:10px; padding:14px; display:grid; gap:10px; }
     .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
     input, select, textarea { background:var(--bg); color:var(--text); border:1px solid var(--border); border-radius:6px; padding:8px 10px; font-size:14px; }
-    input.grow, textarea { flex:1; min-width:180px; }
+    input.grow, select.grow, textarea { flex:1; min-width:180px; }
     textarea { width:100%; min-height:80px; font-family:ui-monospace,monospace; }
     button { background:#21262d; color:var(--text); border:1px solid var(--border); border-radius:6px; padding:8px 12px; cursor:pointer; font-size:13px; }
     button.ok { background:var(--ok); border-color:#2ea043; font-weight:600; }
     button.danger { background:var(--danger); border-color:#f85149; }
+    button.tab.active { border-color:var(--accent); color:var(--accent); }
     pre { margin:0; background:var(--bg); border:1px solid var(--border); border-radius:8px; padding:12px; overflow:auto; max-height:360px; font-size:12px; white-space:pre-wrap; }
     .muted { color:var(--muted); font-size:12px; }
+    .hidden { display:none; }
+    .hist-item { font-family:ui-monospace,monospace; font-size:12px; padding:4px 8px; border-radius:4px; background:var(--bg); border:1px solid var(--border); cursor:pointer; }
   </style>
 </head>
 <body>
   <header>
     <h1 id="t-title">Local AI Remote Control</h1>
     <div class="row">
+      <button class="tab active" id="tab-llm" onclick="switchTab('llm')">Remote LLM</button>
+      <button class="tab" id="tab-tools" onclick="switchTab('tools')">All Tools</button>
       <button onclick="setLang('en')">EN</button>
       <button onclick="setLang('tr')">TR</button>
     </div>
@@ -57,21 +62,22 @@ REMOTE_HTML = """<!doctype html>
   <div class="wrap">
     <div class="card">
       <div class="row">
-        <input id="token" type="password" class="grow" placeholder="Bearer Token" />
+        <input id="token" type="password" class="grow" placeholder="Bearer Token" onchange="loadTools()" />
         <input id="llm-host" class="grow" value="http://127.0.0.1:11434" placeholder="LLM Host URL" />
         <select id="backend">
           <option value="ollama">ollama</option>
           <option value="openai">openai (llama.cpp / LM Studio / vLLM)</option>
         </select>
       </div>
+    </div>
+
+    <div id="panel-llm" class="card">
       <div class="row">
         <button onclick="callTool('port_check', {})" id="b-ports">Scan Local Ports</button>
         <button onclick="callTool('llm_health', hostArgs())" id="b-health">Health</button>
         <button onclick="callTool('llm_models', hostArgs())" id="b-models">List Models</button>
         <button onclick="callTool('llm_running', {host: val('llm-host')})" id="b-running">Running (VRAM)</button>
       </div>
-    </div>
-    <div class="card">
       <div class="row">
         <input id="model" class="grow" placeholder="Model name (e.g. qwen2.5-coder:7b)" />
         <button class="danger" onclick="callTool('llm_unload', {model: val('model'), host: val('llm-host')})" id="b-unload">Unload VRAM</button>
@@ -81,31 +87,102 @@ REMOTE_HTML = """<!doctype html>
         <button class="ok" onclick="callTool('llm_chat', {...hostArgs(), model: val('model'), prompt: val('prompt')})" id="b-send">Send Prompt</button>
       </div>
     </div>
+
+    <div id="panel-tools" class="card hidden">
+      <div class="row">
+        <select id="tool-select" class="grow"></select>
+        <button onclick="loadTools()" id="b-refresh">Load Tools</button>
+      </div>
+      <textarea id="tool-args">{}</textarea>
+      <div class="row">
+        <button class="ok" onclick="runSelectedTool()" id="b-run-tool">Run Selected Tool</button>
+      </div>
+    </div>
+
     <div class="card">
       <div class="muted" id="t-out">Output</div>
       <pre id="out">{}</pre>
+      <div class="muted" id="t-hist">Recent Calls</div>
+      <div id="hist" class="row"></div>
     </div>
   </div>
   <script>
     const I18N = {
-      en: { title: "Local AI Remote Control", ports: "Scan Local Ports", health: "Health", models: "List Models", running: "Running (VRAM)", unload: "Unload VRAM", send: "Send Prompt", out: "Output" },
-      tr: { title: "Yerel AI Uzaktan Kontrol", ports: "Yerel Portları Tara", health: "Sağlık", models: "Modelleri Listele", running: "Çalışanlar (VRAM)", unload: "VRAM Boşalt", send: "İstem Gönder", out: "Çıktı" }
+      en: { title: "Local AI Remote Control", tabLlm: "Remote LLM", tabTools: "All Tools", ports: "Scan Local Ports", health: "Health", models: "List Models", running: "Running (VRAM)", unload: "Unload VRAM", send: "Send Prompt", refresh: "Load Tools", runTool: "Run Selected Tool", out: "Output", hist: "Recent Calls" },
+      tr: { title: "Yerel AI Uzaktan Kontrol", tabLlm: "Uzaktan LLM", tabTools: "Tüm Araçlar", ports: "Yerel Portları Tara", health: "Sağlık", models: "Modelleri Listele", running: "Çalışanlar (VRAM)", unload: "VRAM Boşalt", send: "İstem Gönder", refresh: "Araçları Yükle", runTool: "Seçili Aracı Çalıştır", out: "Çıktı", hist: "Son Çağrılar" }
     };
     const val = (id) => document.getElementById(id).value.trim();
     const hostArgs = () => ({ backend: val("backend"), host: val("llm-host") });
+    const history = [];
+
     function setLang(l) {
       const t = I18N[l];
       document.getElementById("t-title").textContent = t.title;
+      document.getElementById("tab-llm").textContent = t.tabLlm;
+      document.getElementById("tab-tools").textContent = t.tabTools;
       document.getElementById("b-ports").textContent = t.ports;
       document.getElementById("b-health").textContent = t.health;
       document.getElementById("b-models").textContent = t.models;
       document.getElementById("b-running").textContent = t.running;
       document.getElementById("b-unload").textContent = t.unload;
       document.getElementById("b-send").textContent = t.send;
+      document.getElementById("b-refresh").textContent = t.refresh;
+      document.getElementById("b-run-tool").textContent = t.runTool;
       document.getElementById("t-out").textContent = t.out;
+      document.getElementById("t-hist").textContent = t.hist;
     }
+
+    function switchTab(tab) {
+      document.getElementById("panel-llm").classList.toggle("hidden", tab !== "llm");
+      document.getElementById("panel-tools").classList.toggle("hidden", tab !== "tools");
+      document.getElementById("tab-llm").classList.toggle("active", tab === "llm");
+      document.getElementById("tab-tools").classList.toggle("active", tab === "tools");
+      if (tab === "tools") loadTools();
+    }
+
+    async function loadTools() {
+      const tok = val("token");
+      if (!tok) return;
+      const res = await fetch("/api/tools", { headers: { "Authorization": "Bearer " + tok } });
+      const data = await res.json();
+      if (!data.ok || !Array.isArray(data.tools)) return;
+      const sel = document.getElementById("tool-select");
+      sel.innerHTML = "";
+      data.tools.forEach(t => {
+        const opt = document.createElement("option");
+        opt.value = t.function.name;
+        opt.textContent = t.function.name + " — " + t.function.description.slice(0, 60);
+        sel.appendChild(opt);
+      });
+    }
+
+    function runSelectedTool() {
+      const name = document.getElementById("tool-select").value;
+      try {
+        const args = JSON.parse(document.getElementById("tool-args").value || "{}");
+        callTool(name, args);
+      } catch (e) {
+        document.getElementById("out").textContent = JSON.stringify({ ok: false, error: "Invalid JSON: " + e.message }, null, 2);
+      }
+    }
+
+    function pushHistory(name, args) {
+      history.unshift({ name, args });
+      if (history.length > 10) history.pop();
+      const box = document.getElementById("hist");
+      box.innerHTML = "";
+      history.forEach(item => {
+        const chip = document.createElement("span");
+        chip.className = "hist-item";
+        chip.textContent = item.name;
+        chip.onclick = () => callTool(item.name, item.args);
+        box.appendChild(chip);
+      });
+    }
+
     async function callTool(name, args) {
       document.getElementById("out").textContent = "...";
+      pushHistory(name, args);
       const res = await fetch("/api/call", {
         method: "POST",
         headers: { "Content-Type": "application/json", "Authorization": "Bearer " + val("token") },
@@ -202,13 +279,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--host", default="127.0.0.1", help="Bind address (use 0.0.0.0 only on trusted LAN/Tailscale)")
     parser.add_argument("--port", type=int, default=4174, help="HTTP port (default: 4174)")
     parser.add_argument("--root", type=Path, default=Path("."), help="Workspace root directory")
+    parser.add_argument("--profile", choices=("all", "minimal", "coding", "data", "remote"), default="all")
     parser.add_argument("--token", default=os.environ.get("LAT_REMOTE_TOKEN", ""), help="Bearer API token (auto-generated if omitted)")
     args = parser.parse_args(argv)
 
     token = args.token.strip() or secrets.token_urlsafe(24)
-    registry = build_default_registry(root_dir=args.root)
+    registry = build_default_registry(root_dir=args.root, profile=args.profile)
     server = create_remote_gateway(args.host, args.port, token, registry)
-    print(f"Local AI Remote Control Gateway listening on http://{args.host}:{args.port}")
+    print(f"Local AI Remote Control Gateway listening on http://{args.host}:{args.port} (profile={args.profile}, tools={len(registry.names())})")
     print(f"Bearer Token: {token}")
     print("Tip: Pair with Tailscale or SSH port-forwarding for secure phone/laptop remote access.")
     try:

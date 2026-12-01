@@ -279,4 +279,73 @@ def test_remote_llm_tools_and_token_protected_gateway(tmp_path: Path) -> None:
         mock_llm.server_close()
 
 
+def test_tool_profiles_and_benchmark_runner(tmp_path: Path) -> None:
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    import pytest
+    from agent_runner import run_benchmark
+
+    minimal = build_default_registry(root_dir=tmp_path, profile="minimal")
+    coding = build_default_registry(root_dir=tmp_path, profile="coding")
+    remote = build_default_registry(root_dir=tmp_path, profile="remote")
+    assert len(minimal.names()) == 6
+    assert "git_diff" in coding.names() and "git_diff" not in minimal.names()
+    assert "llm_unload" in remote.names()
+    with pytest.raises(ValueError):
+        build_default_registry(root_dir=tmp_path, profile="nonexistent")
+
+    # Prepare repo files for benchmark cases
+    (tmp_path / "README.md").write_text("# Local AI Tools\nDemo\n", encoding="utf-8")
+    (tmp_path / "registry.py").write_text("class ToolRegistry:\n    pass\n", encoding="utf-8")
+    (tmp_path / "shared").mkdir()
+    (tmp_path / "shared" / "mcp-config.example.json").write_text(
+        json.dumps({"mcpServers": {"local-ai-tools": {"command": "python3"}}}),
+        encoding="utf-8",
+    )
+
+    class MockBenchOllama(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+            return
+
+        def do_POST(self) -> None:  # noqa: N802
+            length = int(self.headers.get("Content-Length", "0"))
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+            msgs = body["messages"]
+            last = msgs[-1]
+            if last["role"] == "tool":
+                reply = f"Result: {last['content']}"
+                payload = {"message": {"role": "assistant", "content": reply}}
+            else:
+                text = last["content"]
+                if "safe_calc" in text:
+                    call = {"function": {"name": "safe_calc", "arguments": {"expression": "(125 * 4) + sqrt(144)"}}}
+                elif "repo_tree" in text:
+                    call = {"function": {"name": "repo_tree", "arguments": {"max_depth": 2}}}
+                elif "doc_read" in text:
+                    call = {"function": {"name": "doc_read", "arguments": {"path": "README.md", "max_lines": 5}}}
+                elif "code_search" in text:
+                    call = {"function": {"name": "code_search", "arguments": {"query": "ToolRegistry"}}}
+                else:
+                    call = {"function": {"name": "json_query", "arguments": {"path": "shared/mcp-config.example.json", "query": "mcpServers.local-ai-tools.command"}}}
+                payload = {"message": {"role": "assistant", "content": "", "tool_calls": [call]}}
+            raw = json.dumps(payload).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+    srv = HTTPServer(("127.0.0.1", 0), MockBenchOllama)
+    port = srv.server_address[1]
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        registry = build_default_registry(root_dir=tmp_path, memory_db=tmp_path / "mem.sqlite")
+        report = run_benchmark(registry, "ollama", f"http://127.0.0.1:{port}", "mock-7b", timeout=10.0)
+        assert "5/5" in report and "100%" in report
+    finally:
+        srv.shutdown()
+        srv.server_close()
+
+
 

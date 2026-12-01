@@ -1,4 +1,4 @@
-"""Assembles the full default local-model-friendly ToolRegistry (40 tools)."""
+"""Assembles the default local-model-friendly ToolRegistry (40 tools) with optional profiles."""
 
 from __future__ import annotations
 
@@ -18,9 +18,69 @@ from core.tools_workspace import register_workspace_tools
 # Backward-compatible alias for existing tests/imports
 _CleanHTMLParser = CleanHTMLParser
 
+TOOL_PROFILES: dict[str, set[str]] = {
+    "minimal": {
+        "repo_tree",
+        "code_search",
+        "doc_read",
+        "safe_calc",
+        "memory_save",
+        "memory_search",
+    },
+    "coding": {
+        "repo_tree",
+        "code_search",
+        "doc_read",
+        "file_outline",
+        "file_patch",
+        "todo_scan",
+        "local_docs_index",
+        "symbol_refs",
+        "repo_pack",
+        "deps_inspect",
+        "env_check",
+        "git_status",
+        "git_diff",
+        "git_log",
+        "git_blame_line",
+        "text_diff",
+        "log_tail",
+    },
+    "data": {
+        "doc_read",
+        "web_read",
+        "web_links",
+        "http_inspect",
+        "json_query",
+        "json_schema_infer",
+        "csv_profile",
+        "sqlite_query",
+        "safe_calc",
+        "regex_test",
+        "prompt_budget",
+        "hash_file",
+    },
+    "remote": {
+        "port_check",
+        "llm_health",
+        "llm_models",
+        "llm_running",
+        "llm_unload",
+        "llm_chat",
+        "time_now",
+        "memory_save",
+        "memory_search",
+        "task_board",
+    },
+}
 
-def build_default_registry(root_dir: Path | str = ".", memory_db: Path | str | None = None) -> ToolRegistry:
-    """Create a ToolRegistry preloaded with all 40 local-model-friendly tools."""
+
+def build_default_registry(
+    root_dir: Path | str = ".",
+    memory_db: Path | str | None = None,
+    profile: str = "all",
+) -> ToolRegistry:
+    """Create a ToolRegistry preloaded with all 40 tools or a focused profile for smaller local models."""
 
     root = Path(root_dir).resolve()
     db_path = Path(memory_db) if memory_db else Path(os.environ.get("LAT_MEMORY_DB", str(root / ".local-ai-memory.sqlite")))
@@ -33,4 +93,11 @@ def build_default_registry(root_dir: Path | str = ".", memory_db: Path | str | N
     register_reasoning_and_net_tools(registry, db_path)
     register_extra_tools(registry, root)
     register_remote_llm_tools(registry)
+
+    normalized = (profile or "all").strip().lower()
+    if normalized != "all":
+        if normalized not in TOOL_PROFILES:
+            valid = ", ".join(["all", *sorted(TOOL_PROFILES.keys())])
+            raise ValueError(f"Unknown tool profile '{profile}'. Choose one of: {valid}")
+        registry.keep_only(TOOL_PROFILES[normalized])
     return registry

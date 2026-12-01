@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Direct tool-calling CLI runner for Ollama and OpenAI-compatible local servers (llama.cpp, LM Studio, vLLM)."""
+"""Direct tool-calling CLI runner & benchmark for Ollama and OpenAI-compatible local servers."""
 
 from __future__ import annotations
 
@@ -7,6 +7,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from time import perf_counter
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -20,9 +21,42 @@ from core.tools import build_default_registry
 
 SYSTEM_PROMPT = (
     "You are a concise local assistant with access to workspace tools. "
-    "Call tools when you need real files, web content, or saved notes. "
+    "Call tools when you need real files, web content, calculations, or saved notes. "
     "Never invent file contents or tool outputs."
 )
+
+BENCHMARK_CASES = [
+    {
+        "id": "math_calc",
+        "prompt": "Use safe_calc to compute (125 * 4) + sqrt(144) and reply with the exact number.",
+        "expected_tool": "safe_calc",
+        "expected_text": "512",
+    },
+    {
+        "id": "repo_explore",
+        "prompt": "Use repo_tree to list files in '.' and name the main README file.",
+        "expected_tool": "repo_tree",
+        "expected_text": "README.md",
+    },
+    {
+        "id": "doc_read",
+        "prompt": "Use doc_read on README.md (first 5 lines) and state the main title.",
+        "expected_tool": "doc_read",
+        "expected_text": "Local AI Tools",
+    },
+    {
+        "id": "code_lookup",
+        "prompt": "Use code_search to find where class ToolRegistry is defined and report the filename.",
+        "expected_tool": "code_search",
+        "expected_text": "registry.py",
+    },
+    {
+        "id": "json_extract",
+        "prompt": "Use json_query on shared/mcp-config.example.json to find the MCP server command.",
+        "expected_tool": "json_query",
+        "expected_text": "python3",
+    },
+]
 
 
 def _post_json(url: str, payload: dict[str, Any], timeout: float) -> dict[str, Any]:
@@ -38,7 +72,7 @@ def _post_json(url: str, payload: dict[str, Any], timeout: float) -> dict[str, A
         raise RuntimeError(f"Could not connect to {url}: {error.reason}") from error
 
 
-def run_tool_loop(
+def run_tool_loop_trace(
     registry: ToolRegistry,
     backend: str,
     host: str,
@@ -46,9 +80,10 @@ def run_tool_loop(
     prompt: str,
     max_steps: int = 6,
     timeout: float = 120.0,
-) -> str:
+) -> tuple[str, list[str]]:
     base = host.rstrip("/")
     tools = registry.list_openai_tools()
+    called_tools: list[str] = []
     messages: list[dict[str, Any]] = [
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": prompt},
@@ -64,11 +99,12 @@ def run_tool_loop(
             message = data.get("message") or {}
             tool_calls = message.get("tool_calls") or []
             if not tool_calls:
-                return str(message.get("content") or "").strip()
+                return str(message.get("content") or "").strip(), called_tools
             messages.append(message)
             for call in tool_calls:
                 fn = call.get("function") or {}
                 name = str(fn.get("name") or "")
+                called_tools.append(name)
                 result = registry.call(name, fn.get("arguments"))
                 messages.append({
                     "role": "tool",
@@ -87,11 +123,12 @@ def run_tool_loop(
             message = choices[0].get("message") or {}
             tool_calls = message.get("tool_calls") or []
             if not tool_calls:
-                return str(message.get("content") or "").strip()
+                return str(message.get("content") or "").strip(), called_tools
             messages.append(message)
             for call in tool_calls:
                 fn = call.get("function") or {}
                 name = str(fn.get("name") or "")
+                called_tools.append(name)
                 result = registry.call(name, fn.get("arguments"))
                 messages.append({
                     "role": "tool",
@@ -99,16 +136,71 @@ def run_tool_loop(
                     "content": json.dumps(result, ensure_ascii=False),
                 })
 
-    return "Stopped after reaching max tool-calling steps without a final answer."
+    return "Stopped after reaching max tool-calling steps without a final answer.", called_tools
+
+
+def run_tool_loop(
+    registry: ToolRegistry,
+    backend: str,
+    host: str,
+    model: str,
+    prompt: str,
+    max_steps: int = 6,
+    timeout: float = 120.0,
+) -> str:
+    answer, _tools = run_tool_loop_trace(registry, backend, host, model, prompt, max_steps, timeout)
+    return answer
+
+
+def run_benchmark(
+    registry: ToolRegistry,
+    backend: str,
+    host: str,
+    model: str,
+    timeout: float = 120.0,
+) -> str:
+    rows = ["| Case | Expected Tool | Called Tools | Result | Time |", "| --- | --- | --- | --- | ---: |"]
+    passed = 0
+    total_time = 0.0
+    for case in BENCHMARK_CASES:
+        started = perf_counter()
+        answer, called = run_tool_loop_trace(registry, backend, host, model, case["prompt"], max_steps=4, timeout=timeout)
+        elapsed = perf_counter() - started
+        total_time += elapsed
+        tool_ok = case["expected_tool"] in called
+        text_ok = case["expected_text"].casefold() in answer.casefold()
+        ok = tool_ok and text_ok
+        passed += int(ok)
+        rows.append(
+            f"| `{case['id']}` | `{case['expected_tool']}` | `{', '.join(called) or 'none'}` | "
+            f"{'PASS' if ok else 'FAIL'} | {elapsed:.2f} s |"
+        )
+    pct = round((passed / len(BENCHMARK_CASES)) * 100)
+    return "\n".join([
+        "# Local Tool-Calling Benchmark",
+        "",
+        f"- **Model:** `{model}` (`{backend}`)",
+        f"- **Score:** `{passed}/{len(BENCHMARK_CASES)}` ({pct}%)",
+        f"- **Total time:** `{total_time:.2f} s`",
+        "",
+        *rows,
+    ])
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Run local-ai-tools with Ollama or OpenAI-compatible local models.")
     parser.add_argument("--root", type=Path, default=Path("."), help="Workspace root directory")
     parser.add_argument("--memory-db", type=Path, default=None, help="SQLite file path for local memory")
+    parser.add_argument(
+        "--profile",
+        choices=("all", "minimal", "coding", "data", "remote"),
+        default="all",
+        help="Tool profile to expose (default: all)",
+    )
     parser.add_argument("--list-tools", action="store_true", help="Print registered tools as JSON and exit")
     parser.add_argument("--call-tool", help="Directly invoke one tool by name without calling a model")
     parser.add_argument("--args", default="{}", help="JSON arguments for --call-tool")
+    parser.add_argument("--bench", action="store_true", help="Run the 5-case local tool-calling benchmark")
     parser.add_argument("--backend", choices=("ollama", "openai"), default="ollama")
     parser.add_argument("--host", help="Server base URL (default: Ollama 11434 or OpenAI 8080)")
     parser.add_argument("--model", help="Local model name (e.g. qwen2.5-coder:7b)")
@@ -117,7 +209,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--timeout", type=float, default=120.0, help="HTTP timeout in seconds")
     args = parser.parse_args(argv)
 
-    registry = build_default_registry(root_dir=args.root, memory_db=args.memory_db)
+    registry = build_default_registry(root_dir=args.root, memory_db=args.memory_db, profile=args.profile)
 
     if args.list_tools:
         print(json.dumps(registry.list_openai_tools(), ensure_ascii=False, indent=2))
@@ -128,10 +220,21 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(outcome, ensure_ascii=False, indent=2))
         return 0 if outcome.get("ok") else 1
 
-    if not args.model or not args.prompt:
-        parser.error("--model and --prompt are required unless using --list-tools or --call-tool")
-
     default_host = "http://127.0.0.1:11434" if args.backend == "ollama" else "http://127.0.0.1:8080"
+
+    if args.bench:
+        if not args.model:
+            parser.error("--model is required with --bench")
+        try:
+            print(run_benchmark(registry, args.backend, args.host or default_host, args.model, args.timeout))
+        except RuntimeError as error:
+            print(f"Error: {error}", file=sys.stderr)
+            return 1
+        return 0
+
+    if not args.model or not args.prompt:
+        parser.error("--model and --prompt are required unless using --list-tools, --call-tool, or --bench")
+
     try:
         answer = run_tool_loop(
             registry=registry,

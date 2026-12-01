@@ -1,4 +1,4 @@
-.PHONY: test test-py test-go test-ts mcp tools playground remote go-stats
+.PHONY: test test-py test-go test-ts mcp tools playground remote doctor build-go go-stats
 
 test: test-py test-go test-ts
 
@@ -22,6 +22,13 @@ playground:
 
 remote:
 	python3 packages/py-tools/remote_gateway.py --root .
+
+doctor:
+	python3 scripts/doctor.py
+
+build-go:
+	mkdir -p packages/go-core/bin
+	cd packages/go-core && go build -o bin/lat-core ./cmd/lat-core
 
 go-stats:
 	cd packages/go-core && go run ./cmd/lat-core stats --root ../..

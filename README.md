@@ -62,12 +62,22 @@ python3 packages/py-tools/agent_runner.py --backend ollama --model qwen2.5-coder
 python3 packages/py-tools/agent_runner.py --backend openai --host http://127.0.0.1:8080 --model local-coder --prompt "Find where eval cases are loaded."
 ```
 
-#### Go Fast Core, Node/TS Web Playground & Makefile
+#### Go Fast Core, Web Playground, Remote Control & Doctor (`Makefile`)
 
 ```sh
+make doctor        # Inspect Python/Go/Node runtimes, open local AI ports, and ready commands
 make test          # Run Python + Go + Node.js tests together
+make build-go      # Compile Go lat-core binary (auto-accelerates repo_tree & code_search)
 make playground    # Launch interactive EN/TR Web Playground on http://127.0.0.1:4173
+make remote        # Launch token-protected Remote Control Gateway on http://127.0.0.1:4174
 make go-stats      # Fast Go repository line/file statistics
+```
+
+Focused profiles (`--profile minimal|coding|data|remote|all`) keep tool schemas compact for 7B–8B local models, and `--bench` benchmarks any Ollama or OpenAI-compatible model on 5 standard tool-calling tasks:
+
+```sh
+python3 packages/py-tools/mcp_server.py --profile coding --root .
+python3 packages/py-tools/agent_runner.py --bench --model qwen2.5-coder:7b
 ```
 
 ### Classic CLI Commands (`local_ai_tools.py`)
@@ -157,12 +167,22 @@ python3 packages/py-tools/agent_runner.py --backend ollama --model qwen2.5-coder
 python3 packages/py-tools/agent_runner.py --backend openai --host http://127.0.0.1:8080 --model local-coder --prompt "Eval senaryolarının nerede yüklendiğini bul."
 ```
 
-#### Go Hızlı Çekirdek, TR/EN Web Playground & Makefile
+#### Go Hızlı Çekirdek, Web Playground, Uzaktan Kontrol & Doktor (`Makefile`)
 
 ```sh
+make doctor        # Python/Go/Node sürümleri, açık yerel AI portları ve hazır komutlar
 make test          # Python + Go + Node.js testlerini tek komutla çalıştır
+make build-go      # Go lat-core binary'sini derle (repo_tree ve code_search'ü otomatik hızlandırır)
 make playground    # Etkileşimli TR/EN Web Playground başlat (http://127.0.0.1:4173)
+make remote        # Token korumalı Uzaktan Kontrol Ağ Geçidi başlat (http://127.0.0.1:4174)
 make go-stats      # Go ile hızlı repo satır/dosya istatistikleri
+```
+
+7B–8B küçük modeller için odaklı araç profilleri (`--profile minimal|coding|data|remote|all`) ve 5 görevlik yerel model tool-calling benchmark'ı (`--bench`):
+
+```sh
+python3 packages/py-tools/mcp_server.py --profile coding --root .
+python3 packages/py-tools/agent_runner.py --bench --model qwen2.5-coder:7b
 ```
 
 ### Klasik CLI Komutları (`local_ai_tools.py`)

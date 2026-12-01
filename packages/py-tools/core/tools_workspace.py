@@ -3,12 +3,29 @@
 from __future__ import annotations
 
 import fnmatch
+import json
 import os
 import re
+import subprocess
 from pathlib import Path
 from typing import Any
 
 from core.registry import ToolError, ToolRegistry, ToolSpec
+
+GO_CORE_BIN = Path(__file__).resolve().parents[2] / "go-core" / "bin" / "lat-core"
+
+
+def _try_go_core(args: list[str]) -> dict[str, Any] | None:
+    """Use compiled Go lat-core binary when present for faster scans; silently fall back to Python."""
+    if not GO_CORE_BIN.is_file() or not os.access(GO_CORE_BIN, os.X_OK):
+        return None
+    try:
+        proc = subprocess.run([str(GO_CORE_BIN), *args], capture_output=True, text=True, timeout=10, check=False)
+        if proc.returncode == 0 and proc.stdout.strip().startswith("{"):
+            return json.loads(proc.stdout)
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+    return None
 
 IGNORED_DIRS = {
     ".git",
@@ -103,6 +120,16 @@ def register_workspace_tools(registry: ToolRegistry, root: Path) -> None:
         if not target.exists() or not target.is_dir():
             raise ToolError(f"Directory not found: {subpath}", hint="Call repo_tree with path='.' first.")
 
+        go_out = _try_go_core(["tree", "--root", str(target), "--max-depth", str(max_depth), "--limit", str(limit)])
+        if go_out is not None and isinstance(go_out.get("entries"), list):
+            return {
+                "root": str(target.relative_to(root)) if target != root else ".",
+                "engine": "go-core",
+                "count": go_out.get("count", len(go_out["entries"])),
+                "truncated": bool(go_out.get("truncated", False)),
+                "entries": go_out["entries"],
+            }
+
         entries: list[str] = []
         truncated = False
         for current, dirs, files in os.walk(target):
@@ -130,6 +157,7 @@ def register_workspace_tools(registry: ToolRegistry, root: Path) -> None:
 
         return {
             "root": str(target.relative_to(root)) if target != root else ".",
+            "engine": "python",
             "count": len(entries),
             "truncated": truncated,
             "entries": entries,
@@ -145,6 +173,22 @@ def register_workspace_tools(registry: ToolRegistry, root: Path) -> None:
         target = resolve_within_root(root, subpath)
         if not target.exists():
             raise ToolError(f"Search path not found: {subpath}", hint="Use repo_tree to inspect valid paths.")
+
+        if file_glob == "*" and target.is_dir():
+            go_out = _try_go_core(["grep", "--root", str(target), "--query", query, "--limit", str(limit)])
+            if go_out is not None and isinstance(go_out.get("matches"), list):
+                rel_prefix = "" if target == root else target.relative_to(root).as_posix() + "/"
+                matches = [
+                    {"file": f"{rel_prefix}{m['file']}", "line": m["line"], "snippet": m["snippet"]}
+                    for m in go_out["matches"]
+                ]
+                return {
+                    "query": query,
+                    "engine": "go-core",
+                    "count": len(matches),
+                    "truncated": bool(go_out.get("truncated", False)),
+                    "matches": matches,
+                }
 
         needle = query.casefold()
         matches: list[dict[str, Any]] = []

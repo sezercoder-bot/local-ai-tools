@@ -62,6 +62,11 @@ A curated catalog of **40+ zero-dependency, local-model-friendly AI tools** acro
 | `text_diff` | Diffchecker | Compact unified diff between two text snippets | `--call-tool text_diff --args '{"left": "v1", "right": "v2"}'` |
 | `prompt_budget` | Tiktoken / Context Estimator | Estimates token count and checks fit against 4K / 8K / 32K local context windows | `--call-tool prompt_budget --args '{"path": "README.md", "context_window": 8192}'` |
 | `time_now` | MCP Time Server | Returns current date, time, weekday, ISO-8601, and Unix timestamp for any UTC offset | `--call-tool time_now --args '{"utc_offset_hours": 3}'` |
+| `log_tail` | Log Viewer / Datadog tail | Reads last N lines of a log file with optional `ERROR`/`WARN` filter | `--call-tool log_tail --args '{"path": "app.log", "level": "ERROR"}'` |
+| `markdown_toc` | Markdown TOC Generator | Extracts headings and generates a clickable Markdown table of contents | `--call-tool markdown_toc --args '{"path": "README.md"}'` |
+| `json_schema_infer` | Quicktype / Schema Gen | Infers a compact JSON Schema from any local JSON file or snippet | `--call-tool json_schema_infer --args '{"path": "shared/mcp-config.example.json"}'` |
+| `hash_file` | Checksum / Integrity Tool | Computes SHA-256, SHA-1, or MD5 checksum and byte size of a file | `--call-tool hash_file --args '{"path": "README.md"}'` |
+| `port_check` | Local LLM Health Checker | Checks if Ollama (`11434`), llama.cpp (`8080`), LM Studio (`1234`), or vLLM (`8000`) are listening on `127.0.0.1` | `--call-tool port_check --args '{}'` |
 
 ### 6. Hybrid Go & TypeScript Modules + Classic CLI
 
@@ -129,6 +134,11 @@ A curated catalog of **40+ zero-dependency, local-model-friendly AI tools** acro
 | `text_diff` | Diffchecker | İki metin arasındaki farkı kısa unified diff olarak verir |
 | `prompt_budget` | Tiktoken / Bağlam Ölçer | Metin veya dosyanın tahmini token sayısını 4K / 8K / 32K bağlam penceresine göre ölçer |
 | `time_now` | MCP Zaman Sunucusu | İstenen UTC ofsetine göre güncel tarih, saat, gün, ISO-8601 ve Unix zaman damgası verir |
+| `log_tail` | Log Görüntüleyici | Log dosyasının son N satırını `ERROR`/`WARN` filtresiyle okur |
+| `markdown_toc` | Markdown İçindekiler | Markdown dosyasının başlıklarından tıklanabilir içindekiler (TOC) üretir |
+| `json_schema_infer` | Quicktype / Şema Üretici | Örnek JSON dosyasından veya metninden otomatik JSON Schema çıkarır |
+| `hash_file` | Bütünlük / Checksum | Dosyanın SHA-256, SHA-1 veya MD5 özetini ve boyutunu hesaplar |
+| `port_check` | Yerel LLM Sağlık Kontrolü | `127.0.0.1` üzerinde Ollama (`11434`), llama.cpp (`8080`), LM Studio (`1234`), vLLM (`8000`) portlarını kontrol eder |
 
 ### 6. Hibrit Go & TypeScript Modülleri + Klasik CLI
 

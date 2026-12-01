@@ -16,11 +16,11 @@ from core.tools import _CleanHTMLParser, build_default_registry
 from mcp_server import handle_rpc_message
 
 
-def test_registry_exports_all_30_tools_in_mcp_and_openai_formats(tmp_path: Path) -> None:
+def test_registry_exports_all_35_tools_in_mcp_and_openai_formats(tmp_path: Path) -> None:
     registry = build_default_registry(root_dir=tmp_path, memory_db=tmp_path / "mem.sqlite")
     mcp_tools = registry.list_mcp_tools()
     openai_tools = registry.list_openai_tools()
-    assert len(mcp_tools) == len(openai_tools) == 30
+    assert len(mcp_tools) == len(openai_tools) == 35
     assert all(t["type"] == "function" and "parameters" in t["function"] for t in openai_tools)
 
 
@@ -137,7 +137,7 @@ def test_clean_html_parser_and_mcp_rpc_lifecycle(tmp_path: Path) -> None:
     init = handle_rpc_message({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}, registry)
     assert init is not None and init["result"]["serverInfo"]["name"] == "local-ai-tools"
     listed = handle_rpc_message({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}, registry)
-    assert listed is not None and len(listed["result"]["tools"]) == 30
+    assert listed is not None and len(listed["result"]["tools"]) == 35
     called = handle_rpc_message(
         {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "doc_read", "arguments": {"path": "hello.txt"}}},
         registry,
@@ -179,4 +179,26 @@ def test_dev_intel_and_reasoning_tools(tmp_path: Path) -> None:
 
     now = registry.call("time_now", {"utc_offset_hours": 3})
     assert now["ok"] is True and now["utc_offset_hours"] == 3.0
+
+
+def test_extra_tools_log_toc_schema_hash_port(tmp_path: Path) -> None:
+    (tmp_path / "app.log").write_text("INFO ok\nWARN slow\nERROR crash\n", encoding="utf-8")
+    (tmp_path / "doc.md").write_text("# Title\n## Setup\n", encoding="utf-8")
+    registry = build_default_registry(root_dir=tmp_path, memory_db=tmp_path / "mem.sqlite")
+
+    tail = registry.call("log_tail", {"path": "app.log", "level": "ERROR"})
+    assert tail["ok"] is True and tail["returned_lines"] == 1 and "crash" in tail["content"]
+
+    toc = registry.call("markdown_toc", {"path": "doc.md"})
+    assert toc["ok"] is True and toc["count"] == 2 and "- [Title](#title)" in toc["toc_markdown"]
+
+    schema = registry.call("json_schema_infer", {"json_text": '{"name": "local", "count": 3}'})
+    assert schema["ok"] is True and schema["schema"]["properties"]["count"]["type"] == "integer"
+
+    hashed = registry.call("hash_file", {"path": "doc.md", "algorithm": "sha256"})
+    assert hashed["ok"] is True and len(hashed["digest"]) == 64
+
+    ports = registry.call("port_check", {"port": 65530})
+    assert ports["ok"] is True and ports["checked"] == 1
+
 

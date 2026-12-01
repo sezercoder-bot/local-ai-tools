@@ -9,7 +9,7 @@
 
 A hybrid (**Python + Go + TypeScript**) toolkit of **40+ zero-dependency AI tools** for local models — combining standalone CLI utilities with **30 local-model-friendly agent tools** exposed over **MCP (Model Context Protocol)**, **Ollama / OpenAI-compatible tool calling**, and an interactive **EN/TR Web Playground**.
 
-[Tools & Agent Catalog (40+ tools)](TOOLS_CATALOG.md) · [Upstream Models & Runtimes](CATALOG.md)
+[Tools & Agent Catalog (45+ tools)](TOOLS_CATALOG.md) · [MCP Clients Catalog](MCP_CLIENTS_CATALOG.md) · [Prompts & Recipes](PROMPTS_AND_RECIPES.md) · [Upstream Models & Runtimes](CATALOG.md)
 
 ### Hybrid Architecture
 
@@ -103,7 +103,7 @@ For a different server, put `--host http://127.0.0.1:11435` before the command. 
 
 Yerel yapay zeka modelleri için **hibrit (Python + Go + TypeScript)** araç seti. Sıfır bağımlılıklı klasik CLI araçlarını, hem **MCP (Model Context Protocol)** hem de **Ollama / OpenAI-uyumlu tool calling** üzerinden çalışan **yerel modellere uyarlanmış ajan araçlarıyla** birleştirir.
 
-[Araç ve Ajan Kataloğu (40+ araç)](TOOLS_CATALOG.md) · [Model ve Çalışma Zamanı Kataloğu](CATALOG.md)
+[Araç ve Ajan Kataloğu (45+ araç)](TOOLS_CATALOG.md) · [MCP İstemcileri Kataloğu](MCP_CLIENTS_CATALOG.md) · [Ajan Tarifleri ve İstemler](PROMPTS_AND_RECIPES.md) · [Model ve Çalışma Zamanı Kataloğu](CATALOG.md)
 
 ### Hibrit Mimari
 

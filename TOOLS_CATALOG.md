@@ -68,7 +68,19 @@ A curated catalog of **40+ zero-dependency, local-model-friendly AI tools** acro
 | `hash_file` | Checksum / Integrity Tool | Computes SHA-256, SHA-1, or MD5 checksum and byte size of a file | `--call-tool hash_file --args '{"path": "README.md"}'` |
 | `port_check` | Local LLM Health Checker | Checks if Ollama (`11434`), llama.cpp (`8080`), LM Studio (`1234`), or vLLM (`8000`) are listening on `127.0.0.1` | `--call-tool port_check --args '{}'` |
 
-### 6. Hybrid Go & TypeScript Modules + Classic CLI
+### 6. Remote Local AI Control Tools (Ollama / llama.cpp / LM Studio / vLLM Remote Management)
+
+| Tool | Popular Alternative | What It Does | Example |
+| --- | --- | --- | --- |
+| `llm_health` | Server health probe | Checks latency, status, and version of a local or LAN/Tailscale LLM server | `--call-tool llm_health --args '{"backend": "ollama"}'` |
+| `llm_models` | Model inventory API | Lists installed/served models on Ollama or OpenAI-compatible servers | `--call-tool llm_models --args '{"backend": "ollama"}'` |
+| `llm_running` | Ollama `ps` / VRAM monitor | Shows models currently loaded in RAM/VRAM with memory size and expiry | `--call-tool llm_running --args '{}'` |
+| `llm_unload` | Remote VRAM freer | Safely unloads a running Ollama model (`keep_alive=0`) to free memory remotely | `--call-tool llm_unload --args '{"model": "qwen2.5-coder:7b"}'` |
+| `llm_chat` | Remote prompt runner | Sends a prompt to a local/LAN Ollama or OpenAI-compatible model and returns reply + latency | `--call-tool llm_chat --args '{"model": "qwen2.5-coder:7b", "prompt": "Hello"}'` |
+
+> **Token-Protected Remote Control Gateway:** Run `make remote` (`packages/py-tools/remote_gateway.py`) to control your local AI models from your phone or another laptop over Tailscale / SSH / LAN with a mobile-friendly EN/TR UI and Bearer Token authentication.
+
+### 7. Hybrid Go & TypeScript Modules + Classic CLI
 
 - **Go Fast Core (`packages/go-core`):** `lat-core tree`, `lat-core grep`, `lat-core stats` (fast `cloc`/`tokei` alternative).
 - **TypeScript / Node.js Web Layer (`packages/ts-web`):** `htmlToCleanText`, `extractLinks`, `chunkTextForContext` (overlapping RAG chunker), and the interactive EN/TR **Local Tool Playground** (`make playground` → `http://127.0.0.1:4173`).
@@ -140,7 +152,19 @@ A curated catalog of **40+ zero-dependency, local-model-friendly AI tools** acro
 | `hash_file` | Bütünlük / Checksum | Dosyanın SHA-256, SHA-1 veya MD5 özetini ve boyutunu hesaplar |
 | `port_check` | Yerel LLM Sağlık Kontrolü | `127.0.0.1` üzerinde Ollama (`11434`), llama.cpp (`8080`), LM Studio (`1234`), vLLM (`8000`) portlarını kontrol eder |
 
-### 6. Hibrit Go & TypeScript Modülleri + Klasik CLI
+### 6. Yerel AI Uzaktan Kontrol Araçları (Ollama / llama.cpp / LM Studio / vLLM)
+
+| Araç | Popüler Alternatifi | Ne Yapar? |
+| --- | --- | --- |
+| `llm_health` | Sunucu sağlık kontrolü | Yerel veya LAN/Tailscale üzerindeki AI sunucusunun sürüm ve gecikmesini ölçer |
+| `llm_models` | Model envanteri | Ollama veya OpenAI-uyumlu sunucudaki kurulu modelleri listeler |
+| `llm_running` | Ollama `ps` / VRAM izleyici | Şu an RAM/VRAM'de yüklü aktif modelleri ve bellek kullanımını gösterir |
+| `llm_unload` | Uzaktan VRAM boşaltıcı | Çalışan Ollama modelini (`keep_alive=0`) uzaktan güvenle kapatıp belleği boşaltır |
+| `llm_chat` | Uzaktan istem çalıştırıcı | Yerel/uzak Ollama veya OpenAI-uyumlu modele istem gönderip yanıt ve süre alır |
+
+> **Token Korumalı Uzaktan Kontrol Ağ Geçidi:** `make remote` (`packages/py-tools/remote_gateway.py`) ile telefonundan veya başka bilgisayardan (Tailscale / SSH / LAN üzerinden) mobil uyumlu EN/TR arayüz ve Bearer Token güvenliğiyle yerel AI modellerini uzaktan yönetebilirsin.
+
+### 7. Hibrit Go & TypeScript Modülleri + Klasik CLI
 
 - **Go Hızlı Çekirdek (`packages/go-core`):** `lat-core tree`, `lat-core grep`, `lat-core stats` (hızlı `cloc`/`tokei` alternatifi).
 - **TypeScript / Node.js Web Katmanı (`packages/ts-web`):** `htmlToCleanText`, `extractLinks`, `chunkTextForContext` (örtüşmeli RAG parçalayıcı) ve etkileşimli TR/EN **Local Tool Playground** (`make playground` → `http://127.0.0.1:4173`).

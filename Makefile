@@ -1,4 +1,4 @@
-.PHONY: test test-py test-go test-ts mcp tools playground go-stats
+.PHONY: test test-py test-go test-ts mcp tools playground remote go-stats
 
 test: test-py test-go test-ts
 
@@ -19,6 +19,9 @@ tools:
 
 playground:
 	node packages/ts-web/src/playground.mjs
+
+remote:
+	python3 packages/py-tools/remote_gateway.py --root .
 
 go-stats:
 	cd packages/go-core && go run ./cmd/lat-core stats --root ../..

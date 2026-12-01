@@ -16,11 +16,11 @@ from core.tools import _CleanHTMLParser, build_default_registry
 from mcp_server import handle_rpc_message
 
 
-def test_registry_exports_all_35_tools_in_mcp_and_openai_formats(tmp_path: Path) -> None:
+def test_registry_exports_all_40_tools_in_mcp_and_openai_formats(tmp_path: Path) -> None:
     registry = build_default_registry(root_dir=tmp_path, memory_db=tmp_path / "mem.sqlite")
     mcp_tools = registry.list_mcp_tools()
     openai_tools = registry.list_openai_tools()
-    assert len(mcp_tools) == len(openai_tools) == 35
+    assert len(mcp_tools) == len(openai_tools) == 40
     assert all(t["type"] == "function" and "parameters" in t["function"] for t in openai_tools)
 
 
@@ -137,7 +137,7 @@ def test_clean_html_parser_and_mcp_rpc_lifecycle(tmp_path: Path) -> None:
     init = handle_rpc_message({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}, registry)
     assert init is not None and init["result"]["serverInfo"]["name"] == "local-ai-tools"
     listed = handle_rpc_message({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}, registry)
-    assert listed is not None and len(listed["result"]["tools"]) == 35
+    assert listed is not None and len(listed["result"]["tools"]) == 40
     called = handle_rpc_message(
         {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "doc_read", "arguments": {"path": "hello.txt"}}},
         registry,
@@ -200,5 +200,83 @@ def test_extra_tools_log_toc_schema_hash_port(tmp_path: Path) -> None:
 
     ports = registry.call("port_check", {"port": 65530})
     assert ports["ok"] is True and ports["checked"] == 1
+
+
+def test_remote_llm_tools_and_token_protected_gateway(tmp_path: Path) -> None:
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from urllib.error import HTTPError
+    from urllib.request import Request, urlopen
+    from remote_gateway import create_remote_gateway
+
+    class MockOllama(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: object) -> None:  # noqa: A002
+            return
+
+        def _json(self, obj: dict) -> None:
+            raw = json.dumps(obj).encode("utf-8")
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+
+        def do_GET(self) -> None:  # noqa: N802
+            if self.path == "/api/version":
+                self._json({"version": "0.6.0-mock"})
+            elif self.path == "/api/tags":
+                self._json({"models": [{"name": "qwen2.5-coder:7b", "size": 4_500_000_000, "details": {"quantization_level": "Q4_K_M"}}]})
+            elif self.path == "/api/ps":
+                self._json({"models": [{"name": "qwen2.5-coder:7b", "size_vram": 4_200_000_000, "expires_at": "2026-12-01T22:00:00Z"}]})
+
+        def do_POST(self) -> None:  # noqa: N802
+            length = int(self.headers.get("Content-Length", "0"))
+            _ = self.rfile.read(length)
+            if self.path == "/api/generate":
+                self._json({"done": True, "done_reason": "unload"})
+            elif self.path == "/api/chat":
+                self._json({"message": {"role": "assistant", "content": "pong from local model"}})
+
+    mock_llm = HTTPServer(("127.0.0.1", 0), MockOllama)
+    mock_port = mock_llm.server_address[1]
+    t_llm = threading.Thread(target=mock_llm.serve_forever, daemon=True)
+    t_llm.start()
+
+    registry = build_default_registry(root_dir=tmp_path, memory_db=tmp_path / "mem.sqlite")
+    gw = create_remote_gateway("127.0.0.1", 0, "secret-test-token", registry)
+    gw_port = gw.server_address[1]
+    t_gw = threading.Thread(target=gw.serve_forever, daemon=True)
+    t_gw.start()
+
+    try:
+        llm_url = f"http://127.0.0.1:{mock_port}"
+        assert registry.call("llm_health", {"host": llm_url})["version"] == "0.6.0-mock"
+        assert registry.call("llm_models", {"host": llm_url})["count"] == 1
+        assert registry.call("llm_running", {"host": llm_url})["count"] == 1
+        assert registry.call("llm_unload", {"host": llm_url, "model": "qwen2.5-coder:7b"})["unloaded"] is True
+        assert registry.call("llm_chat", {"host": llm_url, "model": "qwen2.5-coder:7b", "prompt": "ping"})["reply"] == "pong from local model"
+
+        # Unauthorized request must fail with 401
+        try:
+            urlopen(f"http://127.0.0.1:{gw_port}/api/health", timeout=5)
+            raise AssertionError("Expected 401 Unauthorized")
+        except HTTPError as err:
+            assert err.code == 401
+
+        # Authorized request succeeds
+        req = Request(
+            f"http://127.0.0.1:{gw_port}/api/call",
+            data=json.dumps({"name": "llm_health", "arguments": {"host": llm_url}}).encode("utf-8"),
+            headers={"Content-Type": "application/json", "Authorization": "Bearer secret-test-token"},
+        )
+        with urlopen(req, timeout=5) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+            assert data["ok"] is True and data["version"] == "0.6.0-mock"
+    finally:
+        gw.shutdown()
+        gw.server_close()
+        mock_llm.shutdown()
+        mock_llm.server_close()
+
 
 

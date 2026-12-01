@@ -25,14 +25,15 @@ local-ai-tools/
     └── mcp-config.example.json
 ```
 
-### Local-Model Agent Tools (`packages/py-tools` — 35 Built-in Tools)
+### Local-Model Agent Tools (`packages/py-tools` — 40 Built-in Tools)
 
-Designed specifically for 7B–32B local models with flat parameters, automatic context-safe pagination, and actionable error hints. See the full [Tools & Agent Catalog](TOOLS_CATALOG.md) for all 45+ tools across Python, Go, and TypeScript.
+Designed specifically for 7B–32B local models with flat parameters, automatic context-safe pagination, and actionable error hints. See the full [Tools & Agent Catalog](TOOLS_CATALOG.md) for all 50+ tools across Python, Go, and TypeScript.
 
 | Category | Included Tools |
 | --- | --- |
 | **Workspace & Code** | `repo_tree`, `code_search`, `doc_read`, `file_outline`, `file_patch`, `todo_scan` |
 | **Dev Intelligence** | `local_docs_index` *(Context7)*, `symbol_refs` *(Serena)*, `repo_pack` *(Repomix)*, `deps_inspect`, `env_check` |
+| **Remote AI Control** | `llm_health`, `llm_models`, `llm_running`, `llm_unload`, `llm_chat` + Token-Protected Remote Gateway (`make remote`) |
 | **Git & PR Review** | `git_status`, `git_diff`, `git_log`, `git_blame_line` |
 | **Web, API & Data** | `web_read`, `web_links`, `http_inspect`, `json_query`, `csv_profile`, `sqlite_query`, `json_schema_infer` |
 | **Memory & Utilities** | `think_step` *(Sequential Thinking)*, `memory_save`, `memory_search`, `task_board`, `safe_calc`, `regex_test`, `text_diff`, `prompt_budget`, `time_now`, `log_tail`, `markdown_toc`, `hash_file`, `port_check` |
@@ -119,14 +120,15 @@ local-ai-tools/
     └── mcp-config.example.json
 ```
 
-### Yerel Modellere Uyarlanmış Ajan Araçları (`packages/py-tools` — 35 Hazır Araç)
+### Yerel Modellere Uyarlanmış Ajan Araçları (`packages/py-tools` — 40 Hazır Araç)
 
-7B–32B boyutundaki yerel modellerin bağlam penceresini taşırmadan güvenilir şekilde çağırabilmesi için sade şemalar, otomatik sayfalama ve yol gösterici hata mesajlarıyla tasarlandı. Python, Go ve TypeScript'teki 45+ aracın tamamı için [Araç ve Ajan Kataloğuna](TOOLS_CATALOG.md) göz atabilirsin.
+7B–32B boyutundaki yerel modellerin bağlam penceresini taşırmadan güvenilir şekilde çağırabilmesi için sade şemalar, otomatik sayfalama ve yol gösterici hata mesajlarıyla tasarlandı. Python, Go ve TypeScript'teki 50+ aracın tamamı için [Araç ve Ajan Kataloğuna](TOOLS_CATALOG.md) göz atabilirsin.
 
 | Kategori | Dahil Edilen Araçlar |
 | --- | --- |
 | **Kod & Çalışma Alanı** | `repo_tree`, `code_search`, `doc_read`, `file_outline`, `file_patch`, `todo_scan` |
 | **Geliştirici Zekâsı** | `local_docs_index` *(Context7)*, `symbol_refs` *(Serena)*, `repo_pack` *(Repomix)*, `deps_inspect`, `env_check` |
+| **Uzaktan AI Kontrolü** | `llm_health`, `llm_models`, `llm_running`, `llm_unload`, `llm_chat` + Token Korumalı Uzaktan Kumanda (`make remote`) |
 | **Git & İnceleme** | `git_status`, `git_diff`, `git_log`, `git_blame_line` |
 | **Web, API & Veri** | `web_read`, `web_links`, `http_inspect`, `json_query`, `csv_profile`, `sqlite_query`, `json_schema_infer` |
 | **Hafıza & Yardımcılar** | `think_step` *(Sequential Thinking)*, `memory_save`, `memory_search`, `task_board`, `safe_calc`, `regex_test`, `text_diff`, `prompt_budget`, `time_now`, `log_tail`, `markdown_toc`, `hash_file`, `port_check` |

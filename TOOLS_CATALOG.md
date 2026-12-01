@@ -6,7 +6,7 @@
 
 ## English
 
-A curated catalog of **30+ zero-dependency, local-model-friendly AI tools** across **Python**, **Go**, and **TypeScript/Node.js**. Every MCP/agent tool follows [shared/tool-contract.md](shared/tool-contract.md): flat parameters, bounded outputs safe for 7B–32B context windows, and actionable error hints.
+A curated catalog of **40+ zero-dependency, local-model-friendly AI tools** across **Python**, **Go**, and **TypeScript/Node.js**. Every MCP/agent tool follows [shared/tool-contract.md](shared/tool-contract.md): flat parameters, bounded outputs safe for 7B–32B context windows, and actionable error hints.
 
 ### 1. Workspace & Code Tools (Claude Code / Cursor / Aider Alternatives)
 
@@ -19,7 +19,17 @@ A curated catalog of **30+ zero-dependency, local-model-friendly AI tools** acro
 | `file_patch` | Aider / Claude Code edit | Exact unique text replacement inside workspace root with `dry_run` preview | `--call-tool file_patch --args '{"path": "a.txt", "find": "old", "replace": "new", "dry_run": true}'` |
 | `todo_scan` | Code health scanner | Collects `TODO`, `FIXME`, `HACK`, `BUG`, `NOTE` tags with line numbers | `--call-tool todo_scan --args '{}'` |
 
-### 2. Git & Version Control Tools (PR Reviewer / Copilot Git Alternatives)
+### 2. Developer Intelligence Tools (Context7 / Serena / Repomix Alternatives)
+
+| Tool | Popular Alternative | What It Does | Example |
+| --- | --- | --- | --- |
+| `local_docs_index` | Context7 (offline) | Searches local Markdown docs by topic and returns ranked sections | `--call-tool local_docs_index --args '{"query": "MCP stdio"}'` |
+| `symbol_refs` | Serena AST navigator | Finds definitions and all references of a symbol across the repo | `--call-tool symbol_refs --args '{"symbol": "ToolRegistry"}'` |
+| `repo_pack` | Repomix / Gitingest | Packs a folder into a single bounded Markdown bundle for local contexts | `--call-tool repo_pack --args '{"path": "shared"}'` |
+| `deps_inspect` | Dependency auditor | Summarizes `package.json`, `go.mod`, `requirements.txt`, and `pyproject.toml` | `--call-tool deps_inspect --args '{}'` |
+| `env_check` | Config / `.env` linter | Compares `.env.example` vs `.env` keys without ever reading secret values | `--call-tool env_check --args '{}'` |
+
+### 3. Git & Version Control Tools (PR Reviewer / Copilot Git Alternatives)
 
 | Tool | Popular Alternative | What It Does | Example |
 | --- | --- | --- | --- |
@@ -28,38 +38,42 @@ A curated catalog of **30+ zero-dependency, local-model-friendly AI tools** acro
 | `git_log` | Commit history reader | Recent commits with short hash, date, author, and subject | `--call-tool git_log --args '{"limit": 5}'` |
 | `git_blame_line` | GitLens blame | Shows who last edited a bounded line range of a tracked file | `--call-tool git_blame_line --args '{"path": "README.md", "start_line": 1, "end_line": 10}'` |
 
-### 3. Web, Data & Database Tools (Jina / Firecrawl / Data Analyst / Text-to-SQL Alternatives)
+### 4. Web, API, Data & Database Tools (Jina / Firecrawl / Postman / Data Analyst / Text-to-SQL Alternatives)
 
 | Tool | Popular Alternative | What It Does | Example |
 | --- | --- | --- | --- |
 | `web_read` | Jina Reader / Perplexity fetch | Fetches HTTP(S) pages, strips scripts/styles/nav, returns paginated clean text | `--call-tool web_read --args '{"url": "https://example.com"}'` |
 | `web_links` | Firecrawl link extractor | Extracts deduplicated hyperlinks and anchor labels from a web page | `--call-tool web_links --args '{"url": "https://example.com"}'` |
+| `http_inspect` | HTTPie / Postman (read-only) | Sends `GET`/`HEAD` requests and reports status, latency, headers, and preview | `--call-tool http_inspect --args '{"url": "https://example.com", "method": "HEAD"}'` |
 | `json_query` | `jq` / JSON Explorer | Queries local JSON files with dot/index paths like `a.b[0].c` | `--call-tool json_query --args '{"path": "shared/mcp-config.example.json", "query": "mcpServers"}'` |
 | `csv_profile` | ChatGPT Data Analyst | Profiles CSV rows, empty counts, samples, and numeric min/max/avg | `--call-tool csv_profile --args '{"path": "examples/records.csv"}'` |
 | `sqlite_query` | Text-to-SQL Explorer | Read-only (`SELECT`/`PRAGMA`) SQL runner and table lister for local `.sqlite` files | `--call-tool sqlite_query --args '{"db_path": ".local-ai-memory.sqlite"}'` |
 
-### 4. Memory, Planning & Utility Tools (Mem0 / Devin Planner / Wolfram / Tiktoken Alternatives)
+### 5. Memory, Reasoning, Planning & Utility Tools (Sequential Thinking / Mem0 / Wolfram / Regex101 / Tiktoken)
 
 | Tool | Popular Alternative | What It Does | Example |
 | --- | --- | --- | --- |
+| `think_step` | Sequential Thinking MCP | Stores, lists, or clears structured step-by-step reasoning notes in SQLite | `--call-tool think_step --args '{"action": "add", "thought": "Step 1"}'` |
 | `memory_save` | Mem0 / local notes | Saves or updates tagged notes in zero-setup SQLite storage | `--call-tool memory_save --args '{"key": "stack", "content": "Hybrid Python+Go+TS"}'` |
 | `memory_search` | Local memory recall | Searches saved notes by keyword or lists latest entries | `--call-tool memory_search --args '{"query": "Hybrid"}'` |
 | `task_board` | Devin Planner / Todoist | Persistent SQLite task checklist (`list`, `add`, `done`, `clear_done`) for multi-step agents | `--call-tool task_board --args '{"action": "list"}'` |
 | `safe_calc` | Wolfram / Calculator | Safe AST math evaluator (`sqrt`, `log`, `sin`, `sum`, etc. — no `eval`) | `--call-tool safe_calc --args '{"expression": "(125 * 1.18) + sqrt(144)"}'` |
+| `regex_test` | Regex101 | Tests regular expressions against sample text and returns match spans/groups | `--call-tool regex_test --args '{"pattern": "v(\\d+)", "text": "v1 v2"}'` |
 | `text_diff` | Diffchecker | Compact unified diff between two text snippets | `--call-tool text_diff --args '{"left": "v1", "right": "v2"}'` |
 | `prompt_budget` | Tiktoken / Context Estimator | Estimates token count and checks fit against 4K / 8K / 32K local context windows | `--call-tool prompt_budget --args '{"path": "README.md", "context_window": 8192}'` |
+| `time_now` | MCP Time Server | Returns current date, time, weekday, ISO-8601, and Unix timestamp for any UTC offset | `--call-tool time_now --args '{"utc_offset_hours": 3}'` |
 
-### 5. Hybrid Go & TypeScript Modules + Classic CLI
+### 6. Hybrid Go & TypeScript Modules + Classic CLI
 
 - **Go Fast Core (`packages/go-core`):** `lat-core tree`, `lat-core grep`, `lat-core stats` (fast `cloc`/`tokei` alternative).
-- **TypeScript / Node.js Web Layer (`packages/ts-web`):** `htmlToCleanText`, `extractLinks`, `chunkTextForContext` (overlapping RAG chunker).
+- **TypeScript / Node.js Web Layer (`packages/ts-web`):** `htmlToCleanText`, `extractLinks`, `chunkTextForContext` (overlapping RAG chunker), and the interactive EN/TR **Local Tool Playground** (`make playground` → `http://127.0.0.1:4173`).
 - **Classic CLI (`local_ai_tools.py`):** `inventory`, `compare`, `run`, `ask`, `search`, `csv-check`, `eval`.
 
 ---
 
 ## Türkçe
 
-**Python**, **Go** ve **TypeScript/Node.js** üzerinde çalışan, sıfır harici bağımlılıklı **30+ yerel model dostu AI aracı** kataloğu. Tüm MCP/ajan araçları [shared/tool-contract.md](shared/tool-contract.md) kurallarına uyar: düz parametreler, 7B–32B bağlam penceresini taşırmayan sınırlı çıktılar ve yol gösterici hata mesajları.
+**Python**, **Go** ve **TypeScript/Node.js** üzerinde çalışan, sıfır harici bağımlılıklı **40+ yerel model dostu AI aracı** kataloğu. Tüm MCP/ajan araçları [shared/tool-contract.md](shared/tool-contract.md) kurallarına uyar: düz parametreler, 7B–32B bağlam penceresini taşırmayan sınırlı çıktılar ve yol gösterici hata mesajları.
 
 ### 1. Kod & Çalışma Alanı Araçları (Claude Code / Cursor / Aider Alternatifleri)
 
@@ -72,7 +86,17 @@ A curated catalog of **30+ zero-dependency, local-model-friendly AI tools** acro
 | `file_patch` | Aider / Claude Code düzenleyici | Kök klasör içinde benzersiz metin değiştirme (`dry_run` önizleme destekli) |
 | `todo_scan` | Kod sağlığı tarayıcı | `TODO`, `FIXME`, `HACK`, `BUG`, `NOTE` etiketlerini satır numaralarıyla toplar |
 
-### 2. Git & Sürüm Kontrolü Araçları (PR Reviewer / Copilot Git Alternatifleri)
+### 2. Geliştirici Zekâsı Araçları (Context7 / Serena / Repomix Alternatifleri)
+
+| Araç | Popüler Alternatifi | Ne Yapar? |
+| --- | --- | --- |
+| `local_docs_index` | Context7 (çevrimdışı) | Yerel Markdown dokümanlarında konu bazlı arama yapıp en ilgili bölümleri getirir |
+| `symbol_refs` | Serena sembol gezgini | Bir fonksiyon/sınıf/tipin tanımını ve projedeki tüm referanslarını bulur |
+| `repo_pack` | Repomix / Gitingest | Bir klasörü yerel model bağlamına sığacak tek bir Markdown paketine dönüştürür |
+| `deps_inspect` | Bağımlılık denetçisi | `package.json`, `go.mod`, `requirements.txt` ve `pyproject.toml` bağımlılıklarını özetler |
+| `env_check` | `.env` yapılandırma denetçisi | Gizli değerleri asla okumadan `.env.example` ile `.env` arasındaki eksik anahtarları bulur |
+
+### 3. Git & Sürüm Kontrolü Araçları (PR Reviewer / Copilot Git Alternatifleri)
 
 | Araç | Popüler Alternatifi | Ne Yapar? |
 | --- | --- | --- |
@@ -81,29 +105,33 @@ A curated catalog of **30+ zero-dependency, local-model-friendly AI tools** acro
 | `git_log` | Commit geçmişi | Kısa hash, tarih, yazar ve mesaj ile son commit'ler |
 | `git_blame_line` | GitLens blame | Bir dosyanın belirli satır aralığını kimin ne zaman değiştirdiğini gösterir |
 
-### 3. Web, Veri & Veritabanı Araçları (Jina / Firecrawl / Data Analyst / Text-to-SQL Alternatifleri)
+### 4. Web, API, Veri & Veritabanı Araçları (Jina / Firecrawl / Postman / Data Analyst / Text-to-SQL)
 
 | Araç | Popüler Alternatifi | Ne Yapar? |
 | --- | --- | --- |
 | `web_read` | Jina Reader / Perplexity | HTTP(S) sayfasından script/style/menüyü temizleyip sayfalamalı metin döner |
 | `web_links` | Firecrawl link çıkarıcı | Web sayfasındaki benzersiz bağlantıları başlıklarıyla çıkarır |
+| `http_inspect` | HTTPie / Postman (salt-okunur) | `GET`/`HEAD` isteğiyle durum kodu, gecikme süresi, başlık ve önizleme döner |
 | `json_query` | `jq` / JSON gezgini | Yerel JSON dosyalarında `a.b[0].c` yol ifadesiyle sorgulama |
 | `csv_profile` | ChatGPT Data Analyst | CSV satır sayısı, boş alanlar, örnek değerler ve sayısal min/max/ortalama profili |
 | `sqlite_query` | Text-to-SQL gezgini | Yerel `.sqlite` dosyalarında salt-okunur (`SELECT`/`PRAGMA`) sorgu ve tablo listeleme |
 
-### 4. Hafıza, Planlama & Yardımcı Araçlar (Mem0 / Devin Planner / Wolfram / Tiktoken Alternatifleri)
+### 5. Hafıza, Akıl Yürütme, Planlama & Yardımcılar (Sequential Thinking / Mem0 / Wolfram / Regex101 / Tiktoken)
 
 | Araç | Popüler Alternatifi | Ne Yapar? |
 | --- | --- | --- |
+| `think_step` | Sequential Thinking MCP | Küçük yerel modellerin adım adım düşünmesi için SQLite tabanlı düşünce defteri |
 | `memory_save` | Mem0 / yerel notlar | Kurulumsuz SQLite veritabanına etiketli not kaydeder/günceller |
 | `memory_search` | Yerel hafıza arama | Kayıtlı notlarda anahtar kelimeyle arama yapar veya son notları listeler |
 | `task_board` | Devin Planner / Todoist | Çok adımlı yerel ajanlar için kalıcı SQLite görev listesi (`list`, `add`, `done`, `clear_done`) |
 | `safe_calc` | Wolfram / Hesap makinesi | `eval()` kullanmayan güvenli AST matematik hesaplayıcı (`sqrt`, `log`, `sin`, `sum` vb.) |
+| `regex_test` | Regex101 | Düzenli ifadeleri örnek metin üzerinde canlı test edip eşleşme ve grupları gösterir |
 | `text_diff` | Diffchecker | İki metin arasındaki farkı kısa unified diff olarak verir |
 | `prompt_budget` | Tiktoken / Bağlam Ölçer | Metin veya dosyanın tahmini token sayısını 4K / 8K / 32K bağlam penceresine göre ölçer |
+| `time_now` | MCP Zaman Sunucusu | İstenen UTC ofsetine göre güncel tarih, saat, gün, ISO-8601 ve Unix zaman damgası verir |
 
-### 5. Hibrit Go & TypeScript Modülleri + Klasik CLI
+### 6. Hibrit Go & TypeScript Modülleri + Klasik CLI
 
 - **Go Hızlı Çekirdek (`packages/go-core`):** `lat-core tree`, `lat-core grep`, `lat-core stats` (hızlı `cloc`/`tokei` alternatifi).
-- **TypeScript / Node.js Web Katmanı (`packages/ts-web`):** `htmlToCleanText`, `extractLinks`, `chunkTextForContext` (örtüşmeli RAG parçalayıcı).
+- **TypeScript / Node.js Web Katmanı (`packages/ts-web`):** `htmlToCleanText`, `extractLinks`, `chunkTextForContext` (örtüşmeli RAG parçalayıcı) ve etkileşimli TR/EN **Local Tool Playground** (`make playground` → `http://127.0.0.1:4173`).
 - **Klasik CLI (`local_ai_tools.py`):** `inventory`, `compare`, `run`, `ask`, `search`, `csv-check`, `eval`.

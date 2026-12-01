@@ -1,12 +1,15 @@
 # Local AI Tools
 
+[![CI](https://github.com/sezercoder-bot/local-ai-tools/actions/workflows/ci.yml/badge.svg)](https://github.com/sezercoder-bot/local-ai-tools/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
+
 [English](#english) · [Türkçe](#türkçe)
 
 ## English
 
-A hybrid (**Python + Go + TypeScript**) toolkit for local AI models — combining zero-dependency CLI utilities with **local-model-friendly agent tools** exposed over both **MCP (Model Context Protocol)** and **Ollama / OpenAI-compatible tool calling**.
+A hybrid (**Python + Go + TypeScript**) toolkit of **40+ zero-dependency AI tools** for local models — combining standalone CLI utilities with **30 local-model-friendly agent tools** exposed over **MCP (Model Context Protocol)**, **Ollama / OpenAI-compatible tool calling**, and an interactive **EN/TR Web Playground**.
 
-[Tools & Agent Catalog (30+ tools)](TOOLS_CATALOG.md) · [Upstream Models & Runtimes](CATALOG.md)
+[Tools & Agent Catalog (40+ tools)](TOOLS_CATALOG.md) · [Upstream Models & Runtimes](CATALOG.md)
 
 ### Hybrid Architecture
 
@@ -22,16 +25,17 @@ local-ai-tools/
     └── mcp-config.example.json
 ```
 
-### Local-Model Agent Tools (`packages/py-tools` — 21 Built-in Tools)
+### Local-Model Agent Tools (`packages/py-tools` — 30 Built-in Tools)
 
-Designed specifically for 7B–32B local models with flat parameters, automatic context-safe pagination, and actionable error hints. See the full [Tools & Agent Catalog](TOOLS_CATALOG.md) for all 30+ tools across Python, Go, and TypeScript.
+Designed specifically for 7B–32B local models with flat parameters, automatic context-safe pagination, and actionable error hints. See the full [Tools & Agent Catalog](TOOLS_CATALOG.md) for all 40+ tools across Python, Go, and TypeScript.
 
 | Category | Included Tools |
 | --- | --- |
 | **Workspace & Code** | `repo_tree`, `code_search`, `doc_read`, `file_outline`, `file_patch`, `todo_scan` |
+| **Dev Intelligence** | `local_docs_index` *(Context7)*, `symbol_refs` *(Serena)*, `repo_pack` *(Repomix)*, `deps_inspect`, `env_check` |
 | **Git & PR Review** | `git_status`, `git_diff`, `git_log`, `git_blame_line` |
-| **Web, Data & DB** | `web_read`, `web_links`, `json_query`, `csv_profile`, `sqlite_query` |
-| **Memory & Utilities** | `memory_save`, `memory_search`, `task_board`, `safe_calc`, `text_diff`, `prompt_budget` |
+| **Web, API & Data** | `web_read`, `web_links`, `http_inspect`, `json_query`, `csv_profile`, `sqlite_query` |
+| **Memory & Utilities** | `think_step` *(Sequential Thinking)*, `memory_save`, `memory_search`, `task_board`, `safe_calc`, `regex_test`, `text_diff`, `prompt_budget`, `time_now` |
 
 #### Run as an MCP Server (LM Studio, Open WebUI, Cline, Claude Desktop, Antigravity)
 
@@ -57,14 +61,12 @@ python3 packages/py-tools/agent_runner.py --backend ollama --model qwen2.5-coder
 python3 packages/py-tools/agent_runner.py --backend openai --host http://127.0.0.1:8080 --model local-coder --prompt "Find where eval cases are loaded."
 ```
 
-#### Go Fast Core & Node/TS Web Layer
+#### Go Fast Core, Node/TS Web Playground & Makefile
 
 ```sh
-# Go fast filesystem scanner
-cd packages/go-core && go run ./cmd/lat-core tree --root ../.. --max-depth 2
-
-# Node/TS web extractor tests
-cd packages/ts-web && npm test
+make test          # Run Python + Go + Node.js tests together
+make playground    # Launch interactive EN/TR Web Playground on http://127.0.0.1:4173
+make go-stats      # Fast Go repository line/file statistics
 ```
 
 ### Classic CLI Commands (`local_ai_tools.py`)
@@ -101,7 +103,7 @@ For a different server, put `--host http://127.0.0.1:11435` before the command. 
 
 Yerel yapay zeka modelleri için **hibrit (Python + Go + TypeScript)** araç seti. Sıfır bağımlılıklı klasik CLI araçlarını, hem **MCP (Model Context Protocol)** hem de **Ollama / OpenAI-uyumlu tool calling** üzerinden çalışan **yerel modellere uyarlanmış ajan araçlarıyla** birleştirir.
 
-[Araç ve Ajan Kataloğu (30+ araç)](TOOLS_CATALOG.md) · [Model ve Çalışma Zamanı Kataloğu](CATALOG.md)
+[Araç ve Ajan Kataloğu (40+ araç)](TOOLS_CATALOG.md) · [Model ve Çalışma Zamanı Kataloğu](CATALOG.md)
 
 ### Hibrit Mimari
 
@@ -117,16 +119,17 @@ local-ai-tools/
     └── mcp-config.example.json
 ```
 
-### Yerel Modellere Uyarlanmış Ajan Araçları (`packages/py-tools` — 21 Hazır Araç)
+### Yerel Modellere Uyarlanmış Ajan Araçları (`packages/py-tools` — 30 Hazır Araç)
 
-7B–32B boyutundaki yerel modellerin bağlam penceresini taşırmadan güvenilir şekilde çağırabilmesi için sade şemalar, otomatik sayfalama ve yol gösterici hata mesajlarıyla tasarlandı. Python, Go ve TypeScript'teki 30+ aracın tamamı için [Araç ve Ajan Kataloğuna](TOOLS_CATALOG.md) göz atabilirsin.
+7B–32B boyutundaki yerel modellerin bağlam penceresini taşırmadan güvenilir şekilde çağırabilmesi için sade şemalar, otomatik sayfalama ve yol gösterici hata mesajlarıyla tasarlandı. Python, Go ve TypeScript'teki 40+ aracın tamamı için [Araç ve Ajan Kataloğuna](TOOLS_CATALOG.md) göz atabilirsin.
 
 | Kategori | Dahil Edilen Araçlar |
 | --- | --- |
 | **Kod & Çalışma Alanı** | `repo_tree`, `code_search`, `doc_read`, `file_outline`, `file_patch`, `todo_scan` |
+| **Geliştirici Zekâsı** | `local_docs_index` *(Context7)*, `symbol_refs` *(Serena)*, `repo_pack` *(Repomix)*, `deps_inspect`, `env_check` |
 | **Git & İnceleme** | `git_status`, `git_diff`, `git_log`, `git_blame_line` |
-| **Web, Veri & Veritabanı** | `web_read`, `web_links`, `json_query`, `csv_profile`, `sqlite_query` |
-| **Hafıza & Yardımcılar** | `memory_save`, `memory_search`, `task_board`, `safe_calc`, `text_diff`, `prompt_budget` |
+| **Web, API & Veri** | `web_read`, `web_links`, `http_inspect`, `json_query`, `csv_profile`, `sqlite_query` |
+| **Hafıza & Yardımcılar** | `think_step` *(Sequential Thinking)*, `memory_save`, `memory_search`, `task_board`, `safe_calc`, `regex_test`, `text_diff`, `prompt_budget`, `time_now` |
 
 #### MCP Sunucusu Olarak Çalıştır (LM Studio, Open WebUI, Cline, Claude Desktop, Antigravity)
 
@@ -152,14 +155,12 @@ python3 packages/py-tools/agent_runner.py --backend ollama --model qwen2.5-coder
 python3 packages/py-tools/agent_runner.py --backend openai --host http://127.0.0.1:8080 --model local-coder --prompt "Eval senaryolarının nerede yüklendiğini bul."
 ```
 
-#### Go Hızlı Çekirdek & Node/TS Web Katmanı
+#### Go Hızlı Çekirdek, TR/EN Web Playground & Makefile
 
 ```sh
-# Go hızlı dizin tarayıcı
-cd packages/go-core && go run ./cmd/lat-core tree --root ../.. --max-depth 2
-
-# Node/TS web temizleyici testleri
-cd packages/ts-web && npm test
+make test          # Python + Go + Node.js testlerini tek komutla çalıştır
+make playground    # Etkileşimli TR/EN Web Playground başlat (http://127.0.0.1:4173)
+make go-stats      # Go ile hızlı repo satır/dosya istatistikleri
 ```
 
 ### Klasik CLI Komutları (`local_ai_tools.py`)

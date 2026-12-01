@@ -16,11 +16,11 @@ from core.tools import _CleanHTMLParser, build_default_registry
 from mcp_server import handle_rpc_message
 
 
-def test_registry_exports_all_21_tools_in_mcp_and_openai_formats(tmp_path: Path) -> None:
+def test_registry_exports_all_30_tools_in_mcp_and_openai_formats(tmp_path: Path) -> None:
     registry = build_default_registry(root_dir=tmp_path, memory_db=tmp_path / "mem.sqlite")
     mcp_tools = registry.list_mcp_tools()
     openai_tools = registry.list_openai_tools()
-    assert len(mcp_tools) == len(openai_tools) == 21
+    assert len(mcp_tools) == len(openai_tools) == 30
     assert all(t["type"] == "function" and "parameters" in t["function"] for t in openai_tools)
 
 
@@ -137,9 +137,46 @@ def test_clean_html_parser_and_mcp_rpc_lifecycle(tmp_path: Path) -> None:
     init = handle_rpc_message({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}}, registry)
     assert init is not None and init["result"]["serverInfo"]["name"] == "local-ai-tools"
     listed = handle_rpc_message({"jsonrpc": "2.0", "id": 2, "method": "tools/list", "params": {}}, registry)
-    assert listed is not None and len(listed["result"]["tools"]) == 21
+    assert listed is not None and len(listed["result"]["tools"]) == 30
     called = handle_rpc_message(
         {"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "doc_read", "arguments": {"path": "hello.txt"}}},
         registry,
     )
     assert called is not None and called["result"]["isError"] is False
+
+
+def test_dev_intel_and_reasoning_tools(tmp_path: Path) -> None:
+    (tmp_path / "guide.md").write_text("# Setup\nRun Ollama locally.\n## MCP\nConnect stdio.\n", encoding="utf-8")
+    (tmp_path / "mod.py").write_text("def greet():\n    return 'hi'\n\nmsg = greet()\n", encoding="utf-8")
+    (tmp_path / "requirements.txt").write_text("pytest>=8.0\n", encoding="utf-8")
+    (tmp_path / ".env.example").write_text("API_KEY=\nPORT=8080\n", encoding="utf-8")
+    (tmp_path / ".env").write_text("PORT=9000\nSECRET_VALUE=should_never_leak\n", encoding="utf-8")
+
+    registry = build_default_registry(root_dir=tmp_path, memory_db=tmp_path / "mem.sqlite")
+
+    docs = registry.call("local_docs_index", {"query": "Ollama stdio"})
+    assert docs["ok"] is True and docs["count"] >= 1
+
+    refs = registry.call("symbol_refs", {"symbol": "greet"})
+    assert refs["ok"] is True and refs["definition_count"] == 1 and refs["reference_count"] == 1
+
+    packed = registry.call("repo_pack", {"glob": "*.py"})
+    assert packed["ok"] is True and packed["files_included"] == 1 and "def greet" in packed["bundle"]
+
+    deps = registry.call("deps_inspect", {})
+    assert deps["ok"] is True and deps["count"] == 1
+
+    env = registry.call("env_check", {})
+    assert env["ok"] is True and env["missing_keys"] == ["API_KEY"]
+    assert "should_never_leak" not in json.dumps(env)
+
+    assert registry.call("think_step", {"action": "add", "thought": "Check schema first"})["step_number"] == 1
+    assert registry.call("think_step", {"action": "list"})["count"] == 1
+    assert registry.call("think_step", {"action": "clear"})["cleared"] == 1
+
+    rx = registry.call("regex_test", {"pattern": r"v(\d+)\.(\d+)", "text": "release v1.2 and v3.4"})
+    assert rx["ok"] is True and rx["count"] == 2 and rx["matches"][0]["groups"] == ["1", "2"]
+
+    now = registry.call("time_now", {"utc_offset_hours": 3})
+    assert now["ok"] is True and now["utc_offset_hours"] == 3.0
+

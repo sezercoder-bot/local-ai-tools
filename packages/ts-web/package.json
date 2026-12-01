@@ -1,11 +1,12 @@
 {
   "name": "@local-ai-tools/ts-web",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "TypeScript/Node.js web extraction & future browser automation / UI layer for local-ai-tools",
+  "description": "TypeScript/Node.js web extraction, RAG chunking, and interactive EN/TR Local Tool Playground",
   "scripts": {
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test test/*.test.mjs",
+    "playground": "node src/playground.mjs"
   },
   "engines": {
     "node": ">=20"

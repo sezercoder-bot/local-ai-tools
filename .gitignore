@@ -3,3 +3,9 @@ __pycache__/
 work/
 .venv/
 models/
+.pytest_cache/
+*.db
+*.sqlite
+node_modules/
+dist/
+packages/go-core/bin/

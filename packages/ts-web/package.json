@@ -1,0 +1,13 @@
+{
+  "name": "@local-ai-tools/ts-web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "TypeScript/Node.js web extraction & future browser automation / UI layer for local-ai-tools",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

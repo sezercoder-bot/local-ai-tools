@@ -1,0 +1,15 @@
+{
+  "mcpServers": {
+    "local-ai-tools": {
+      "command": "python3",
+      "args": [
+        "packages/py-tools/mcp_server.py",
+        "--root",
+        "."
+      ],
+      "env": {
+        "LAT_MEMORY_DB": ".local-ai-memory.sqlite"
+      }
+    }
+  }
+}

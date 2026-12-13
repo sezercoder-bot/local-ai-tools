@@ -8,6 +8,7 @@ import sys
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
+from statistics import median
 from time import perf_counter
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
@@ -118,14 +119,32 @@ def seconds(value: float | None) -> str:
 
 
 def compare(ollama: Ollama, args: argparse.Namespace) -> str:
-    results = [(model, ollama.generate(model, args.prompt, args.max_tokens)) for model in args.models]
     sections = ["# Model comparison", f"## Prompt\n\n{fenced(args.prompt)}"]
+    if args.repeat > 1 or args.warmup:
+        sections.append(
+            f"Measured runs per model: {args.repeat} · Warm-up runs per model: {int(args.warmup)}"
+            f" · Token limit: {args.max_tokens}"
+        )
     table = ["| Model | First visible text | Total time |", "| --- | ---: | ---: |"]
-    for model, result in results:
-        table.append(f"| {cell(model)} | {seconds(result.first_text)} | {seconds(result.elapsed)} |")
+    answers = []
+    for model in args.models:
+        if args.warmup:
+            ollama.generate(model, args.prompt, args.max_tokens)
+        runs = [ollama.generate(model, args.prompt, args.max_tokens) for _ in range(args.repeat)]
+        for index, result in enumerate(runs, start=1):
+            label = model if args.repeat == 1 else f"{model} · {index}"
+            table.append(f"| {cell(label)} | {seconds(result.first_text)} | {seconds(result.elapsed)} |")
+            answers.append(f"## {label}\n\n{fenced(result.text or '[No visible text]')}")
+        if args.repeat > 1:
+            visible = [run.first_text for run in runs if run.first_text is not None]
+            first = median(visible) if visible else None
+            elapsed = median(run.elapsed for run in runs)
+            table.append(
+                f"| **{cell(model)} median** | {seconds(first)} ({len(visible)}/{len(runs)}) "
+                f"| {seconds(elapsed)} |"
+            )
     sections.append("\n".join(table))
-    for model, result in results:
-        sections.append(f"## {model}\n\n{fenced(result.text or '[No visible text]')}")
+    sections.extend(answers)
     return "\n\n".join(sections)
 
 
@@ -230,6 +249,8 @@ def main(argv: list[str] | None = None) -> int:
     comparison = commands.add_parser("compare", help="send one prompt to two models")
     comparison.add_argument("models", nargs=2, metavar="MODEL")
     comparison.add_argument("--prompt", required=True)
+    comparison.add_argument("--repeat", type=int, default=1, help="measured runs per model (1–20)")
+    comparison.add_argument("--warmup", action="store_true", help="discard one initial run per model")
     comparison.set_defaults(handler=compare)
     batch = commands.add_parser("run", help="send each non-empty line in a file to one model")
     batch.add_argument("model")
@@ -277,6 +298,8 @@ def main(argv: list[str] | None = None) -> int:
             parser.error("--max-tokens must be positive")
         if hasattr(args, "prompt") and not args.prompt.strip():
             parser.error("--prompt must contain visible text")
+        if args.handler is compare and not 1 <= args.repeat <= 20:
+            parser.error("--repeat must be between 1 and 20")
         if args.handler is search:
             if not args.query.strip() or args.limit < 1:
                 parser.error("--query must contain text and --limit must be positive")

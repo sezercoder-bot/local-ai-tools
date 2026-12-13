@@ -7,9 +7,24 @@
 
 ## English
 
-A hybrid (**Python + Go + TypeScript**) toolkit of **40+ zero-dependency AI tools** for local models — combining standalone CLI utilities with **30 local-model-friendly agent tools** exposed over **MCP (Model Context Protocol)**, **Ollama / OpenAI-compatible tool calling**, and an interactive **EN/TR Web Playground**.
+A toolkit for local AI models built with **Python, Go, and TypeScript**. Run standalone CLI utilities, connect **40 Python agent tools** through **MCP** or **Ollama / OpenAI-compatible tool calling**, or try the interactive **English and Turkish Web Playground**.
 
-[Tools & Agent Catalog (45+ tools)](TOOLS_CATALOG.md) · [MCP Clients Catalog](MCP_CLIENTS_CATALOG.md) · [Prompts & Recipes](PROMPTS_AND_RECIPES.md) · [Upstream Models & Runtimes](CATALOG.md)
+[Tools & Agent Catalog](TOOLS_CATALOG.md) · [MCP Clients Catalog](MCP_CLIENTS_CATALOG.md) · [Prompts & Recipes](PROMPTS_AND_RECIPES.md) · [Upstream Models & Runtimes](CATALOG.md)
+
+### Try it without a model
+
+From the repository root, use Python 3.10 or newer to check tool registration and read a file through the same runner used for model tool calls.
+
+```sh
+python3 packages/py-tools/agent_runner.py --profile coding --list-tools
+python3 packages/py-tools/agent_runner.py --root . --profile coding --call-tool doc_read --args '{"path":"README.md","max_lines":8}'
+```
+
+The first command lists the available tool schemas as JSON. The second returns `"ok": true` and the first eight lines of this README. If the runner cannot find the file, check that you are in the cloned repository and that `--root` points to it.
+
+- To connect an MCP client, start with the [example configuration](shared/mcp-config.example.json).
+- To compare models on prompt quality and latency, use `compare` and `eval` below with the [reproducible model comparison cases](https://github.com/sezercoder-bot/ollama-models).
+- To compare tool-calling behavior, use the runner’s `--bench` option with the same profile and workspace for each model.
 
 ### Hybrid Architecture
 
@@ -27,7 +42,7 @@ local-ai-tools/
 
 ### Local-Model Agent Tools (`packages/py-tools` — 40 Built-in Tools)
 
-Designed specifically for 7B–32B local models with flat parameters, automatic context-safe pagination, and actionable error hints. See the full [Tools & Agent Catalog](TOOLS_CATALOG.md) for all 50+ tools across Python, Go, and TypeScript.
+Designed for 7B–32B local models with flat parameters, paginated output, and actionable error messages. The [Tools & Agent Catalog](TOOLS_CATALOG.md) also covers the Go and TypeScript tools.
 
 | Category | Included Tools |
 | --- | --- |
@@ -92,6 +107,14 @@ python3 packages/py-tools/agent_runner.py --bench --model qwen2.5-coder:7b
 | `csv-check` | Offline CSV audit with source line numbers |
 | `eval` | Run explicit exact or substring checks against one Ollama model |
 
+#### Repeat a comparison
+
+```sh
+python3 local_ai_tools.py compare MODEL_A MODEL_B --prompt "Return only 6 times 7." --repeat 3 --warmup --max-tokens 64 --output timings.md
+```
+
+Replace the two tags with names from `inventory`. The command runs each model in its own block, discards one warm-up, and keeps three timed answers. The first-text median counts only runs with visible text. The fraction beside it shows how many runs qualified. Total time includes every measured run. Repeat counts range from 1 to 20.
+
 #### Quick start
 
 Use Python 3.10 or later. Start Ollama if it is stopped, then run `inventory` to see the tags available on your machine. Substitute two of those tags for `MODEL_A` and `MODEL_B` below.
@@ -114,7 +137,22 @@ For a different server, put `--host http://127.0.0.1:11435` before the command. 
 
 Yerel yapay zeka modelleri için **hibrit (Python + Go + TypeScript)** araç seti. Sıfır bağımlılıklı klasik CLI araçlarını, hem **MCP (Model Context Protocol)** hem de **Ollama / OpenAI-uyumlu tool calling** üzerinden çalışan **yerel modellere uyarlanmış ajan araçlarıyla** birleştirir.
 
-[Araç ve Ajan Kataloğu (45+ araç)](TOOLS_CATALOG.md) · [MCP İstemcileri Kataloğu](MCP_CLIENTS_CATALOG.md) · [Ajan Tarifleri ve İstemler](PROMPTS_AND_RECIPES.md) · [Model ve Çalışma Zamanı Kataloğu](CATALOG.md)
+[Araç ve Ajan Kataloğu](TOOLS_CATALOG.md) · [MCP İstemcileri Kataloğu](MCP_CLIENTS_CATALOG.md) · [Ajan Tarifleri ve İstemler](PROMPTS_AND_RECIPES.md) · [Model ve Çalışma Zamanı Kataloğu](CATALOG.md)
+
+### Model indirmeden dene
+
+Depo kökünde Python 3.10 veya üzeriyle araç listesini gör ve bir dosyayı modelin de kullanacağı komut satırı aracı üzerinden oku.
+
+```sh
+python3 packages/py-tools/agent_runner.py --profile coding --list-tools
+python3 packages/py-tools/agent_runner.py --root . --profile coding --call-tool doc_read --args '{"path":"README.md","max_lines":8}'
+```
+
+İlk komut kullanılabilir araç şemalarını JSON olarak listeler. İkinci komut `"ok": true` ile bu README’nin ilk sekiz satırını döndürür. Dosya bulunamazsa klonladığın depoda olduğunu ve `--root` seçeneğinin o dizini gösterdiğini kontrol et.
+
+- Bir MCP istemcisini bağlamak için [örnek yapılandırmayla](shared/mcp-config.example.json) başla.
+- Modelleri yanıt doğruluğu ve gecikme açısından karşılaştırmak için aşağıdaki `compare` ve `eval` komutlarını [model karşılaştırma senaryolarıyla](https://github.com/sezercoder-bot/ollama-models) kullan.
+- Modelin araç çağırma başarısını ölçmek için her modelde aynı profil ve çalışma alanıyla `--bench` seçeneğini çalıştır.
 
 ### Hibrit Mimari
 
@@ -132,7 +170,7 @@ local-ai-tools/
 
 ### Yerel Modellere Uyarlanmış Ajan Araçları (`packages/py-tools` — 40 Hazır Araç)
 
-7B–32B boyutundaki yerel modellerin bağlam penceresini taşırmadan güvenilir şekilde çağırabilmesi için sade şemalar, otomatik sayfalama ve yol gösterici hata mesajlarıyla tasarlandı. Python, Go ve TypeScript'teki 50+ aracın tamamı için [Araç ve Ajan Kataloğuna](TOOLS_CATALOG.md) göz atabilirsin.
+7B–32B boyutundaki yerel modeller için sade parametreler, sayfalı çıktı ve yol gösterici hata mesajlarıyla tasarlandı. [Araç ve Ajan Kataloğu](TOOLS_CATALOG.md) Go ve TypeScript araçlarını da kapsar.
 
 | Kategori | Dahil Edilen Araçlar |
 | --- | --- |
@@ -196,6 +234,14 @@ python3 packages/py-tools/agent_runner.py --bench --model qwen2.5-coder:7b
 | `search` | Kelime eşleşmesine veya anlam benzerliğine göre sıralanmış metin parçaları, kaynak dosya ve satır numaraları |
 | `csv-check` | CSV dosyasını çevrimdışı denetler ve bulguları kaynak satırıyla verir |
 | `eval` | Ollama modelinin yanıtını tam veya kısmi metin eşleşmesiyle kontrol eder |
+
+#### Karşılaştırmayı tekrarla
+
+```sh
+python3 local_ai_tools.py compare MODEL_A MODEL_B --prompt "6 çarpı 7 kaçtır? Yalnızca sonucu yaz." --repeat 3 --warmup --max-tokens 64 --output sureler.md
+```
+
+Etiketleri `inventory` çıktısından seç. Komut, her modeli sırayla çalıştırır. İlk ısınma yanıtını atar ve ardından üç yanıtı süreleriyle kaydeder. İlk metin süresinin medyanı yalnızca görünür yanıt içeren ölçümlerden hesaplanır. Yanındaki kesir kaç ölçümün kullanıldığını gösterir. Toplam süre medyanı tüm ölçümleri kapsar. Tekrar sayısı 1 ile 20 arasında olabilir.
 
 #### Hızlı başlangıç
 

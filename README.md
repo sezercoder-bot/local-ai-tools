@@ -258,3 +258,14 @@ python3 local_ai_tools.py eval MODEL_A examples/eval.jsonl --output degerlendirm
 ```
 
 Başka bir sunucu için `--host http://127.0.0.1:11435` seçeneğini komuttan önce yaz. Her komutta `--output rapor.md` ile Markdown çıktısını dosyaya kaydedebilirsin. İki denetim komutunda da çıkış kodu temiz sonuç için `0`, bulgu veya başarısız senaryo için `3`, işleme hatası için `1` ve geçersiz argüman için `2` olur.
+
+## Kayıtlı yanıtları karşılaştır / Replay an evaluation
+
+~~~sh
+python3 scripts/replay_eval.py examples/eval.jsonl examples/baseline.jsonl examples/candidate.jsonl
+python3 -m unittest discover -s scripts -p test_replay_eval.py
+~~~
+
+Her yanıt satırına sorunun `id` ve metin olarak `answer` değerini yaz. İki koşu aynı puanı alsa bile değişen soruları görebilirsin. Örnek adayın tanım yanıtı iyileşir.
+
+Offline comparison uses the same exact and contains rules as eval. Reports include case IDs and counts without answer text. Exit 3 flags missing coverage or a regression. An unchanged failure is listed separately. Malformed or unknown IDs fail with exit 2.

@@ -204,19 +204,25 @@ def create_remote_gateway(
 ) -> ThreadingHTTPServer:
     """Create a token-protected HTTP server exposing local AI tools remotely."""
 
-    expected = token.encode("utf-8")
+    cleaned_token = (token or "").strip()
+    if not cleaned_token:
+        raise ValueError("Remote gateway token must not be empty.")
+    expected = cleaned_token.encode("utf-8")
 
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
             return
 
         def _send_json(self, status: int, payload: Any) -> None:
-            raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-            self.send_response(status)
-            self.send_header("Content-Type", "application/json; charset=utf-8")
-            self.send_header("Content-Length", str(len(raw)))
-            self.end_headers()
-            self.wfile.write(raw)
+            raw = json.dumps(payload, ensure_ascii=False, default=str).encode("utf-8")
+            try:
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json; charset=utf-8")
+                self.send_header("Content-Length", str(len(raw)))
+                self.end_headers()
+                self.wfile.write(raw)
+            except BrokenPipeError:
+                return
 
         def _authorized(self) -> bool:
             header = self.headers.get("Authorization", "")
@@ -254,6 +260,8 @@ def create_remote_gateway(
                 return
             try:
                 length = int(self.headers.get("Content-Length", "0"))
+                if length < 0:
+                    raise ValueError("Content-Length must be non-negative")
                 if length > 1_000_000:
                     self._send_json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"ok": False, "error": "Payload too large"})
                     return
@@ -261,7 +269,7 @@ def create_remote_gateway(
                 payload = json.loads(body)
                 if not isinstance(payload, dict):
                     raise ValueError("Expected JSON object")
-            except ValueError as error:
+            except (UnicodeDecodeError, ValueError) as error:
                 self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": f"Invalid JSON: {error}"})
                 return
 
@@ -282,6 +290,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--profile", choices=("all", "minimal", "coding", "data", "remote"), default="all")
     parser.add_argument("--token", default=os.environ.get("LAT_REMOTE_TOKEN", ""), help="Bearer API token (auto-generated if omitted)")
     args = parser.parse_args(argv)
+    if not (1 <= args.port <= 65535):
+        parser.error("--port must be between 1 and 65535")
+    if not args.root.exists() or not args.root.is_dir():
+        parser.error(f"--root must be an existing directory: {args.root}")
 
     token = args.token.strip() or secrets.token_urlsafe(24)
     registry = build_default_registry(root_dir=args.root, profile=args.profile)

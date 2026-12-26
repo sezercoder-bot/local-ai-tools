@@ -2,16 +2,18 @@
 
 from __future__ import annotations
 
+import contextlib
 import csv
 import html
 import json
+import math
 import re
 import sqlite3
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import quote, urljoin, urlsplit
 from urllib.request import Request, urlopen
 
 from core.registry import ToolError, ToolRegistry, ToolSpec
@@ -44,8 +46,9 @@ class CleanHTMLParser(HTMLParser):
         elif lower == "title":
             self._in_title = True
         elif lower == "a" and self._skip_depth == 0:
-            href = dict(attrs).get("href")
-            if href and not href.startswith(("#", "javascript:", "mailto:")):
+            href = (dict(attrs).get("href") or "").strip()
+            href_lower = href.casefold()
+            if href and not href_lower.startswith(("#", "javascript:", "mailto:", "data:")):
                 self._current_href = urljoin(self.base_url, href) if self.base_url else href
                 self._link_text = []
         elif lower in self.BLOCK_TAGS and self._skip_depth == 0:
@@ -95,24 +98,42 @@ def _fetch_html(url: str) -> str:
         raise ToolError(f"Could not fetch URL: {error}", hint="Check connectivity or try another URL.") from error
 
 
+_JSON_PATH_TOKEN_RE = re.compile(r"(?:\.(?P<dotkey>[^.\[\]]+))|(?:\[(?P<idx>\d+)\])|(?P<firstkey>[^.\[\]]+)")
+
+
 def _walk_json_path(data: Any, expr: str) -> Any:
     if not expr or expr == ".":
         return data
     current = data
-    for token in re.findall(r"[^.\[\]]+|\[\d+\]", expr):
-        if token.startswith("[") and token.endswith("]"):
-            idx = int(token[1:-1])
+    pos = 0
+    length = len(expr)
+    while pos < length:
+        match = _JSON_PATH_TOKEN_RE.match(expr, pos)
+        if match is None:
+            raise ToolError(
+                f"Invalid JSON query syntax near position {pos}: {expr!r}",
+                hint="Use dot/index paths like 'app.ports[0]' or '.'.",
+            )
+        if match.group("firstkey") is not None and pos > 0:
+            raise ToolError(
+                f"Invalid JSON query syntax near position {pos}: {expr!r}",
+                hint="Separate keys with '.' (for example 'items[0].name').",
+            )
+        pos = match.end()
+        if match.group("idx") is not None:
+            idx = int(match.group("idx"))
             if not isinstance(current, list) or idx >= len(current):
-                raise ToolError(f"Index out of range at {token}", hint="Inspect list length with a shorter query path.")
+                raise ToolError(f"Index out of range at [{idx}]", hint="Inspect list length with a shorter query path.")
             current = current[idx]
         else:
-            if not isinstance(current, dict) or token not in current:
+            key = match.group("dotkey") if match.group("dotkey") is not None else match.group("firstkey")
+            if not isinstance(current, dict) or key not in current:
                 available = list(current.keys())[:15] if isinstance(current, dict) else []
                 raise ToolError(
-                    f"Key not found: {token}",
+                    f"Key not found: {key}",
                     hint=f"Available keys: {', '.join(map(str, available))}" if available else "Check JSON structure.",
                 )
-            current = current[token]
+            current = current[key]
     return current
 
 
@@ -209,7 +230,9 @@ def register_web_and_data_tools(registry: ToolRegistry, root: Path) -> None:
                         if len(col_stat["samples"]) < 3 and val not in col_stat["samples"]:
                             col_stat["samples"].append(val[:60])
                         try:
-                            col_stat["nums"].append(float(val))
+                            num = float(val)
+                            if math.isfinite(num):
+                                col_stat["nums"].append(num)
                         except ValueError:
                             pass
 
@@ -251,20 +274,32 @@ def register_web_and_data_tools(registry: ToolRegistry, root: Path) -> None:
                 hint="Rewrite the query as a SELECT statement.",
             )
 
-        uri = f"file:{target}?mode=ro"
+        encoded_path = quote(target.resolve().as_posix(), safe="/:")
+        uri = f"file:{encoded_path}?mode=ro"
         try:
-            with sqlite3.connect(uri, uri=True, timeout=5) as conn:
+            with contextlib.closing(sqlite3.connect(uri, uri=True, timeout=5)) as conn:
+                conn.execute("PRAGMA query_only = ON")
                 cursor = conn.execute(sql)
                 cols = [desc[0] for desc in (cursor.description or [])]
-                rows = cursor.fetchmany(limit)
+                fetched = cursor.fetchmany(limit + 1)
         except sqlite3.Error as error:
             raise ToolError(f"SQLite query error: {error}", hint="Call sqlite_query with empty sql to list tables.") from error
+
+        truncated = len(fetched) > limit
+        rows = fetched[:limit]
+
+        def _json_safe(val: Any) -> Any:
+            if isinstance(val, (bytes, bytearray, memoryview)):
+                raw = bytes(val)
+                return f"<blob {len(raw)} bytes: {raw[:16].hex()}>"
+            return val
 
         return {
             "db_path": target.relative_to(root).as_posix(),
             "columns": cols,
             "row_count": len(rows),
-            "rows": [dict(zip(cols, row)) for row in rows],
+            "truncated": truncated,
+            "rows": [{col: _json_safe(val) for col, val in zip(cols, row)} for row in rows],
         }
 
     registry.register(ToolSpec(

@@ -7,12 +7,18 @@ export function htmlToCleanText(html, maxChars = 4000) {
   if (typeof html !== "string") {
     throw new TypeError("html must be a string");
   }
-  const titleMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+  if (!Number.isFinite(maxChars) || maxChars <= 0) {
+    throw new RangeError("maxChars must be a positive finite number");
+  }
+  const safeMax = Math.floor(maxChars);
+  const withoutComments = html.replace(/<!--[\s\S]*?-->/g, " ");
+  const titleMatch = withoutComments.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
   const title = titleMatch ? decodeEntities(titleMatch[1]).replace(/\s+/g, " ").trim() : "";
 
-  const stripped = html
+  const stripped = withoutComments
     .replace(/<(script|style|noscript|svg|nav|footer|title)[^>]*>[\s\S]*?<\/\1>/gi, " ")
-    .replace(/<\/(p|div|h[1-6]|li|tr|section|article|br)>/gi, "\n")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|h[1-6]|li|tr|section|article)>/gi, "\n")
     .replace(/<[^>]+>/g, " ");
 
   const text = decodeEntities(stripped)
@@ -21,10 +27,10 @@ export function htmlToCleanText(html, maxChars = 4000) {
     .filter(Boolean)
     .join("\n");
 
-  const truncated = text.length > maxChars;
+  const truncated = text.length > safeMax;
   return {
     title,
-    text: truncated ? text.slice(0, maxChars) : text,
+    text: truncated ? text.slice(0, safeMax) : text,
     totalChars: text.length,
     truncated,
   };
@@ -34,13 +40,21 @@ export function extractLinks(html, baseUrl = "", limit = 30) {
   if (typeof html !== "string") {
     throw new TypeError("html must be a string");
   }
+  if (!Number.isFinite(limit) || limit < 0) {
+    throw new RangeError("limit must be a non-negative finite number");
+  }
+  const safeLimit = Math.floor(limit);
+  const cleanedHtml = html
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<(script|style|noscript)[^>]*>[\s\S]*?<\/\1>/gi, " ");
   const seen = new Set();
   const links = [];
-  const regex = /<a\b[^>]*href=["']([^"'#]+)["'][^>]*>([\s\S]*?)<\/a>/gi;
+  const regex = /<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi;
   let match;
-  while ((match = regex.exec(html)) !== null && links.length < limit) {
-    const rawHref = match[1].trim();
-    if (/^(javascript|mailto):/i.test(rawHref)) continue;
+  while ((match = regex.exec(cleanedHtml)) !== null && links.length < safeLimit) {
+    const rawHref = decodeEntities(match[1]).trim();
+    if (!rawHref || rawHref.startsWith("#")) continue;
+    if (/^(javascript|mailto|data):/i.test(rawHref)) continue;
     let url = rawHref;
     if (baseUrl) {
       try {
@@ -61,15 +75,21 @@ export function chunkTextForContext(text, chunkChars = 1500, overlapChars = 150)
   if (typeof text !== "string") {
     throw new TypeError("text must be a string");
   }
-  if (chunkChars <= 0) throw new RangeError("chunkChars must be positive");
-  const safeOverlap = Math.max(0, Math.min(overlapChars, Math.floor(chunkChars / 2)));
+  if (!Number.isFinite(chunkChars) || chunkChars <= 0) {
+    throw new RangeError("chunkChars must be a positive finite number");
+  }
+  if (!Number.isFinite(overlapChars)) {
+    throw new RangeError("overlapChars must be a finite number");
+  }
+  const safeChunk = Math.max(1, Math.floor(chunkChars));
+  const safeOverlap = Math.max(0, Math.min(Math.floor(overlapChars), Math.floor(safeChunk / 2)));
   const cleaned = text.trim();
   if (!cleaned) return [];
   const chunks = [];
   let start = 0;
   let index = 1;
   while (start < cleaned.length) {
-    const end = Math.min(cleaned.length, start + chunkChars);
+    const end = Math.min(cleaned.length, start + safeChunk);
     chunks.push({ index, start, end, text: cleaned.slice(start, end) });
     if (end >= cleaned.length) break;
     start = end - safeOverlap;
@@ -78,12 +98,26 @@ export function chunkTextForContext(text, chunkChars = 1500, overlapChars = 150)
   return chunks;
 }
 
+const NAMED_ENTITIES = {
+  nbsp: " ",
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+};
+
 function decodeEntities(value) {
-  return value
-    .replace(/&nbsp;/gi, " ")
-    .replace(/&amp;/gi, "&")
-    .replace(/&lt;/gi, "<")
-    .replace(/&gt;/gi, ">")
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'");
+  return value.replace(/&(#x[0-9a-fA-F]+|#\d+|[a-zA-Z]+);/g, (full, entity) => {
+    if (entity.startsWith("#x") || entity.startsWith("#X")) {
+      const cp = Number.parseInt(entity.slice(2), 16);
+      return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : full;
+    }
+    if (entity.startsWith("#")) {
+      const cp = Number.parseInt(entity.slice(1), 10);
+      return Number.isFinite(cp) && cp >= 0 && cp <= 0x10ffff ? String.fromCodePoint(cp) : full;
+    }
+    const named = NAMED_ENTITIES[entity.toLowerCase()];
+    return named !== undefined ? named : full;
+  });
 }

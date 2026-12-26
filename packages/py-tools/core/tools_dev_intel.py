@@ -22,7 +22,7 @@ def register_dev_intel_tools(registry: ToolRegistry, root: Path) -> None:
             raise ToolError("query must contain searchable words.")
 
         scored: list[tuple[int, dict[str, Any]]] = []
-        for path in iter_text_files(root, "*.md"):
+        for path in iter_text_files(root, "*.md", root=root):
             try:
                 text = path.read_text(encoding="utf-8-sig", errors="ignore")
             except OSError:
@@ -64,7 +64,7 @@ def register_dev_intel_tools(registry: ToolRegistry, root: Path) -> None:
         definitions: list[dict[str, Any]] = []
         references: list[dict[str, Any]] = []
 
-        for file_path in iter_text_files(target):
+        for file_path in iter_text_files(target, root=root):
             try:
                 lines = file_path.read_text(encoding="utf-8", errors="ignore").splitlines()
             except OSError:
@@ -99,7 +99,7 @@ def register_dev_intel_tools(registry: ToolRegistry, root: Path) -> None:
         included: list[str] = []
         used = 0
         truncated = False
-        for file_path in iter_text_files(target, file_glob):
+        for file_path in iter_text_files(target, file_glob, root=root):
             rel = file_path.relative_to(root).as_posix()
             try:
                 body = file_path.read_text(encoding="utf-8-sig", errors="ignore")
@@ -133,7 +133,7 @@ def register_dev_intel_tools(registry: ToolRegistry, root: Path) -> None:
             raise ToolError(f"Path not found: {subpath}")
 
         manifests: list[dict[str, Any]] = []
-        for path in iter_text_files(target):
+        for path in iter_text_files(target, root=root):
             name = path.name
             rel = path.relative_to(root).as_posix()
             if name == "package.json":

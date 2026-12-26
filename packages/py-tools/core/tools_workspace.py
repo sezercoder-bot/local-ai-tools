@@ -90,6 +90,10 @@ def resolve_within_root(root_dir: Path, raw_path: str) -> Path:
 def clamp_int(value: Any, default: int, minimum: int, maximum: int) -> int:
     if value is None:
         return default
+    if isinstance(value, bool):
+        raise ToolError(f"Expected an integer, got boolean: {value!r}")
+    if isinstance(value, float) and not value.is_integer():
+        raise ToolError(f"Expected an integer, got float: {value!r}")
     try:
         parsed = int(value)
     except (TypeError, ValueError) as error:
@@ -97,16 +101,51 @@ def clamp_int(value: Any, default: int, minimum: int, maximum: int) -> int:
     return max(minimum, min(maximum, parsed))
 
 
-def iter_text_files(target: Path, file_glob: str = "*") -> list[Path]:
+def parse_bool(value: Any, default: bool = False) -> bool:
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        lowered = value.strip().lower()
+        if lowered in {"true", "1", "yes", "on"}:
+            return True
+        if lowered in {"false", "0", "no", "off", ""}:
+            return False
+        raise ToolError(f"Expected a boolean, got string: {value!r}")
+    if isinstance(value, int) and value in (0, 1):
+        return bool(value)
+    raise ToolError(f"Expected a boolean, got: {value!r}")
+
+
+def _is_within(path: Path, base: Path) -> bool:
+    try:
+        path.resolve().relative_to(base)
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def iter_text_files(target: Path, file_glob: str = "*", root: Path | None = None) -> list[Path]:
+    boundary = (root or target).resolve()
     if target.is_file():
+        if not _is_within(target, boundary):
+            return []
+        if file_glob != "*" and not fnmatch.fnmatch(target.name, file_glob):
+            return []
         return [target]
     files: list[Path] = []
     for current, dirs, names in os.walk(target):
-        dirs[:] = sorted(d for d in dirs if d not in IGNORED_DIRS)
+        dirs[:] = sorted(
+            d for d in dirs
+            if d not in IGNORED_DIRS and not (Path(current) / d).is_symlink()
+        )
         for name in sorted(names):
             if fnmatch.fnmatch(name, file_glob):
                 candidate = Path(current) / name
-                if candidate.suffix.lower() in TEXT_EXTENSIONS or candidate.name in {"Makefile", "Dockerfile"}:
+                if candidate.is_symlink() and not _is_within(candidate, boundary):
+                    continue
+                if candidate.suffix.lower() in TEXT_EXTENSIONS or candidate.name in {"Makefile", "Dockerfile", "go.mod"}:
                     files.append(candidate)
     return files
 
@@ -136,8 +175,10 @@ def register_workspace_tools(registry: ToolRegistry, root: Path) -> None:
             dirs[:] = sorted(d for d in dirs if d not in IGNORED_DIRS)
             rel_dir = Path(current).relative_to(target)
             depth = 0 if rel_dir == Path(".") else len(rel_dir.parts)
-            if depth >= max_depth:
+            child_depth = depth + 1
+            if child_depth > max_depth:
                 dirs.clear()
+                continue
             for name in dirs:
                 if len(entries) >= limit:
                     truncated = True
@@ -154,6 +195,8 @@ def register_workspace_tools(registry: ToolRegistry, root: Path) -> None:
                 entries.append(entry.removeprefix("./"))
             if truncated:
                 break
+            if child_depth >= max_depth:
+                dirs.clear()
 
         return {
             "root": str(target.relative_to(root)) if target != root else ".",
@@ -193,7 +236,7 @@ def register_workspace_tools(registry: ToolRegistry, root: Path) -> None:
         needle = query.casefold()
         matches: list[dict[str, Any]] = []
         truncated = False
-        for file_path in iter_text_files(target, file_glob):
+        for file_path in iter_text_files(target, file_glob, root=root):
             try:
                 text = file_path.read_text(encoding="utf-8", errors="ignore")
             except OSError:
@@ -242,21 +285,25 @@ def register_workspace_tools(registry: ToolRegistry, root: Path) -> None:
         for offset, content in enumerate(slice_lines):
             line_no = start_line + offset
             formatted = f"{line_no}: {content}"
-            if used_chars + len(formatted) + 1 > max_chars and rendered:
+            if used_chars + len(formatted) + 1 > max_chars:
+                if not rendered:
+                    rendered.append(formatted[:max_chars])
+                    last_line = line_no
                 truncated = True
                 break
             rendered.append(formatted)
             used_chars += len(formatted) + 1
             last_line = line_no
 
-        has_more = last_line < total_lines
+        end_line = min(last_line, total_lines)
+        has_more = end_line < total_lines and (rendered != [] or start_line <= total_lines)
         return {
             "path": target.relative_to(root).as_posix(),
             "start_line": start_line,
-            "end_line": last_line,
+            "end_line": end_line,
             "total_lines": total_lines,
             "has_more": has_more,
-            "next_start_line": last_line + 1 if has_more else None,
+            "next_start_line": end_line + 1 if has_more else None,
             "truncated": truncated,
             "content": "\n".join(rendered),
         }
@@ -297,7 +344,7 @@ def register_workspace_tools(registry: ToolRegistry, root: Path) -> None:
         raw_path = str(args.get("path") or "").strip()
         find_text = args.get("find")
         replace_text = args.get("replace")
-        dry_run = bool(args.get("dry_run", False))
+        dry_run = parse_bool(args.get("dry_run"), default=False)
         if not raw_path or not isinstance(find_text, str) or not find_text or not isinstance(replace_text, str):
             raise ToolError("path, non-empty find, and replace strings are required.")
         target = resolve_within_root(root, raw_path)
@@ -329,7 +376,7 @@ def register_workspace_tools(registry: ToolRegistry, root: Path) -> None:
         if not target.exists():
             raise ToolError(f"Path not found: {subpath}")
         items: list[dict[str, Any]] = []
-        for file_path in iter_text_files(target):
+        for file_path in iter_text_files(target, root=root):
             try:
                 lines = file_path.read_text(encoding="utf-8", errors="ignore").splitlines()
             except OSError:

@@ -64,6 +64,12 @@ class ToolRegistry:
         return [spec.to_openai() for spec in self._tools.values()]
 
     def call(self, name: str, arguments: dict[str, Any] | str | None = None) -> dict[str, Any]:
+        if not isinstance(name, str) or not name.strip():
+            return {
+                "ok": False,
+                "error": "Tool name must be a non-empty string.",
+                "hint": f"Choose one of: {', '.join(self._tools.keys())}",
+            }
         spec = self._tools.get(name)
         if spec is None:
             return {
@@ -111,6 +117,13 @@ class ToolRegistry:
                 "ok": False,
                 "error": f"Tool execution failed: {error}",
                 "hint": "Check parameter values and retry with simpler inputs.",
+            }
+
+        if not isinstance(payload, dict):
+            return {
+                "ok": False,
+                "error": f"Tool '{name}' returned a non-object result.",
+                "hint": "Tool handlers must return a dictionary payload.",
             }
 
         return {"ok": True, **payload}

@@ -61,15 +61,21 @@ BENCHMARK_CASES = [
 
 def _post_json(url: str, payload: dict[str, Any], timeout: float) -> dict[str, Any]:
     body = json.dumps(payload).encode("utf-8")
-    request = Request(url, data=body, headers={"Content-Type": "application/json"})
     try:
+        request = Request(url, data=body, headers={"Content-Type": "application/json"})
         with urlopen(request, timeout=timeout) as response:
-            return json.loads(response.read().decode("utf-8"))
+            parsed = json.loads(response.read().decode("utf-8", errors="replace"))
     except HTTPError as error:
         detail = error.read(2048).decode("utf-8", errors="replace").strip()
         raise RuntimeError(f"HTTP {error.code} from {url}: {detail or error.reason}") from error
-    except URLError as error:
-        raise RuntimeError(f"Could not connect to {url}: {error.reason}") from error
+    except (URLError, TimeoutError, OSError) as error:
+        reason = getattr(error, "reason", error)
+        raise RuntimeError(f"Could not connect to {url}: {reason}") from error
+    except ValueError as error:
+        raise RuntimeError(f"Invalid JSON or URL for {url}: {error}") from error
+    if not isinstance(parsed, dict):
+        raise RuntimeError(f"Expected JSON object from {url}, got {type(parsed).__name__}")
+    return parsed
 
 
 def run_tool_loop_trace(
@@ -81,6 +87,12 @@ def run_tool_loop_trace(
     max_steps: int = 6,
     timeout: float = 120.0,
 ) -> tuple[str, list[str]]:
+    if backend not in ("ollama", "openai"):
+        raise ValueError(f"Unsupported backend: {backend!r}. Use 'ollama' or 'openai'.")
+    if max_steps < 1:
+        raise ValueError("max_steps must be at least 1.")
+    if timeout <= 0:
+        raise ValueError("timeout must be positive.")
     base = host.rstrip("/")
     tools = registry.list_openai_tools()
     called_tools: list[str] = []
@@ -96,20 +108,26 @@ def run_tool_loop_trace(
                 {"model": model, "messages": messages, "tools": tools, "stream": False},
                 timeout=timeout,
             )
-            message = data.get("message") or {}
+            message = data.get("message")
+            if not isinstance(message, dict):
+                raise RuntimeError("Ollama server returned malformed 'message' payload.")
             tool_calls = message.get("tool_calls") or []
+            if not isinstance(tool_calls, list):
+                raise RuntimeError("Ollama server returned malformed 'tool_calls' payload.")
             if not tool_calls:
                 return str(message.get("content") or "").strip(), called_tools
             messages.append(message)
             for call in tool_calls:
-                fn = call.get("function") or {}
+                if not isinstance(call, dict):
+                    continue
+                fn = call.get("function") if isinstance(call.get("function"), dict) else {}
                 name = str(fn.get("name") or "")
                 called_tools.append(name)
                 result = registry.call(name, fn.get("arguments"))
                 messages.append({
                     "role": "tool",
                     "tool_name": name,
-                    "content": json.dumps(result, ensure_ascii=False),
+                    "content": json.dumps(result, ensure_ascii=False, default=str),
                 })
         else:
             data = _post_json(
@@ -118,22 +136,28 @@ def run_tool_loop_trace(
                 timeout=timeout,
             )
             choices = data.get("choices") or []
-            if not choices:
-                raise RuntimeError("OpenAI-compatible server returned no choices.")
-            message = choices[0].get("message") or {}
+            if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+                raise RuntimeError("OpenAI-compatible server returned no valid choices.")
+            message = choices[0].get("message")
+            if not isinstance(message, dict):
+                raise RuntimeError("OpenAI-compatible server returned malformed 'message' payload.")
             tool_calls = message.get("tool_calls") or []
+            if not isinstance(tool_calls, list):
+                raise RuntimeError("OpenAI-compatible server returned malformed 'tool_calls' payload.")
             if not tool_calls:
                 return str(message.get("content") or "").strip(), called_tools
             messages.append(message)
             for call in tool_calls:
-                fn = call.get("function") or {}
+                if not isinstance(call, dict):
+                    continue
+                fn = call.get("function") if isinstance(call.get("function"), dict) else {}
                 name = str(fn.get("name") or "")
                 called_tools.append(name)
                 result = registry.call(name, fn.get("arguments"))
                 messages.append({
                     "role": "tool",
                     "tool_call_id": call.get("id", name),
-                    "content": json.dumps(result, ensure_ascii=False),
+                    "content": json.dumps(result, ensure_ascii=False, default=str),
                 })
 
     return "Stopped after reaching max tool-calling steps without a final answer.", called_tools
@@ -208,6 +232,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--max-steps", type=int, default=6, help="Maximum tool rounds (default: 6)")
     parser.add_argument("--timeout", type=float, default=120.0, help="HTTP timeout in seconds")
     args = parser.parse_args(argv)
+    if not args.root.exists() or not args.root.is_dir():
+        parser.error(f"--root must be an existing directory: {args.root}")
+    if args.max_steps < 1:
+        parser.error("--max-steps must be at least 1")
+    if args.timeout <= 0:
+        parser.error("--timeout must be greater than 0")
 
     registry = build_default_registry(root_dir=args.root, memory_db=args.memory_db, profile=args.profile)
 
@@ -217,7 +247,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.call_tool:
         outcome = registry.call(args.call_tool, args.args)
-        print(json.dumps(outcome, ensure_ascii=False, indent=2))
+        print(json.dumps(outcome, ensure_ascii=False, indent=2, default=str))
         return 0 if outcome.get("ok") else 1
 
     default_host = "http://127.0.0.1:11434" if args.backend == "ollama" else "http://127.0.0.1:8080"

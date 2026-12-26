@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from core.registry import ToolError, ToolRegistry, ToolSpec
-from core.tools_workspace import clamp_int, resolve_within_root
+from core.tools_workspace import clamp_int, parse_bool, resolve_within_root
 
 
 def _run_git(root: Path, git_args: list[str]) -> str:
@@ -40,10 +40,11 @@ def register_git_tools(registry: ToolRegistry, root: Path) -> None:
         return {"branch": branch, "clean": len(changes) == 0, "count": len(changes), "changes": changes[:100]}
 
     def git_diff(args: dict[str, Any]) -> dict[str, Any]:
-        staged = bool(args.get("staged", False))
+        staged = parse_bool(args.get("staged"), default=False)
+        stat_only = parse_bool(args.get("stat_only"), default=False)
         raw_path = str(args.get("path") or "").strip()
         max_chars = clamp_int(args.get("max_chars"), default=4000, minimum=200, maximum=12000)
-        cmd = ["diff", "--stat" if args.get("stat_only") else "--unified=3"]
+        cmd = ["diff", "--stat" if stat_only else "--unified=3"]
         if staged:
             cmd.append("--cached")
         if raw_path:

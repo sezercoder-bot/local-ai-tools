@@ -17,6 +17,7 @@ var ignoredDirs = map[string]bool{
 	"node_modules":  true,
 	"__pycache__":   true,
 	".venv":         true,
+	"venv":          true,
 	"dist":          true,
 	"build":         true,
 	".pytest_cache": true,
@@ -56,20 +57,48 @@ type StatsResult struct {
 	ByExt      []ExtStat `json:"by_extension"`
 }
 
-func scanTree(root string, maxDepth, maxEntries int) (TreeResult, error) {
+func validateRootDir(root string) (string, error) {
 	absRoot, err := filepath.Abs(root)
 	if err != nil {
-		return TreeResult{}, err
+		return "", err
 	}
 	info, err := os.Stat(absRoot)
 	if err != nil {
-		return TreeResult{}, err
+		return "", err
 	}
 	if !info.IsDir() {
-		return TreeResult{}, fmt.Errorf("path is not a directory: %s", root)
+		return "", fmt.Errorf("path is not a directory: %s", root)
+	}
+	return absRoot, nil
+}
+
+func truncateRunes(s string, maxRunes int) string {
+	if maxRunes <= 0 {
+		return ""
+	}
+	count := 0
+	for i := range s {
+		if count == maxRunes {
+			return s[:i]
+		}
+		count++
+	}
+	return s
+}
+
+func scanTree(root string, maxDepth, maxEntries int) (TreeResult, error) {
+	if maxDepth < 1 {
+		return TreeResult{}, fmt.Errorf("max-depth must be at least 1")
+	}
+	if maxEntries < 1 {
+		return TreeResult{}, fmt.Errorf("limit must be at least 1")
+	}
+	absRoot, err := validateRootDir(root)
+	if err != nil {
+		return TreeResult{}, err
 	}
 
-	var entries []string
+	entries := make([]string, 0)
 	truncated := false
 	err = filepath.WalkDir(absRoot, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil || path == absRoot {
@@ -117,16 +146,22 @@ func fastGrep(root, query string, limit int) (GrepResult, error) {
 	if strings.TrimSpace(query) == "" {
 		return GrepResult{}, fmt.Errorf("query must not be empty")
 	}
-	absRoot, err := filepath.Abs(root)
+	if limit < 1 {
+		return GrepResult{}, fmt.Errorf("limit must be at least 1")
+	}
+	absRoot, err := validateRootDir(root)
 	if err != nil {
 		return GrepResult{}, err
 	}
 	needle := strings.ToLower(query)
-	var hits []GrepHit
+	hits := make([]GrepHit, 0)
 	truncated := false
 
 	err = filepath.WalkDir(absRoot, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
+			return nil
+		}
+		if d.Type()&os.ModeSymlink != 0 {
 			return nil
 		}
 		if d.IsDir() {
@@ -153,19 +188,16 @@ func fastGrep(root, query string, limit int) (GrepResult, error) {
 			lineNo++
 			line := scanner.Text()
 			if strings.Contains(strings.ToLower(line), needle) {
-				snippet := strings.TrimSpace(line)
-				if len(snippet) > 180 {
-					snippet = snippet[:180]
+				if len(hits) >= limit {
+					truncated = true
+					return fs.SkipAll
 				}
+				snippet := truncateRunes(strings.TrimSpace(line), 180)
 				hits = append(hits, GrepHit{
 					File:    filepath.ToSlash(rel),
 					Line:    lineNo,
 					Snippet: snippet,
 				})
-				if len(hits) >= limit {
-					truncated = true
-					return fs.SkipAll
-				}
 			}
 		}
 		return nil
@@ -177,7 +209,7 @@ func fastGrep(root, query string, limit int) (GrepResult, error) {
 }
 
 func repoStats(root string) (StatsResult, error) {
-	absRoot, err := filepath.Abs(root)
+	absRoot, err := validateRootDir(root)
 	if err != nil {
 		return StatsResult{}, err
 	}
@@ -187,6 +219,9 @@ func repoStats(root string) (StatsResult, error) {
 
 	err = filepath.WalkDir(absRoot, func(path string, d fs.DirEntry, walkErr error) error {
 		if walkErr != nil {
+			return nil
+		}
+		if d.Type()&os.ModeSymlink != 0 {
 			return nil
 		}
 		if d.IsDir() {
@@ -234,7 +269,12 @@ func repoStats(root string) (StatsResult, error) {
 	for _, s := range counts {
 		byExt = append(byExt, *s)
 	}
-	sort.Slice(byExt, func(i, j int) bool { return byExt[i].Lines > byExt[j].Lines })
+	sort.Slice(byExt, func(i, j int) bool {
+		if byExt[i].Lines != byExt[j].Lines {
+			return byExt[i].Lines > byExt[j].Lines
+		}
+		return byExt[i].Extension < byExt[j].Extension
+	})
 	return StatsResult{Root: absRoot, TotalFiles: totalFiles, TotalLines: totalLines, ByExt: byExt}, nil
 }
 
@@ -256,6 +296,10 @@ func main() {
 		maxDepth := cmd.Int("max-depth", 3, "maximum directory depth")
 		limit := cmd.Int("limit", 100, "maximum entries to return")
 		_ = cmd.Parse(os.Args[2:])
+		if cmd.NArg() > 0 {
+			fmt.Fprintf(os.Stderr, "unexpected arguments: %v\n", cmd.Args())
+			os.Exit(2)
+		}
 		res, err := scanTree(*root, *maxDepth, *limit)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
@@ -268,6 +312,10 @@ func main() {
 		query := cmd.String("query", "", "case-insensitive search text")
 		limit := cmd.Int("limit", 30, "maximum matches to return")
 		_ = cmd.Parse(os.Args[2:])
+		if cmd.NArg() > 0 {
+			fmt.Fprintf(os.Stderr, "unexpected arguments: %v\n", cmd.Args())
+			os.Exit(2)
+		}
 		res, err := fastGrep(*root, *query, *limit)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
@@ -278,6 +326,10 @@ func main() {
 		cmd := flag.NewFlagSet("stats", flag.ExitOnError)
 		root := cmd.String("root", ".", "root directory to analyze")
 		_ = cmd.Parse(os.Args[2:])
+		if cmd.NArg() > 0 {
+			fmt.Fprintf(os.Stderr, "unexpected arguments: %v\n", cmd.Args())
+			os.Exit(2)
+		}
 		res, err := repoStats(*root)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)

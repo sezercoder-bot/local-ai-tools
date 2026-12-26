@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import re
 import sqlite3
 from datetime import datetime, timedelta, timezone
@@ -13,7 +14,7 @@ from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 from core.registry import ToolError, ToolRegistry, ToolSpec
-from core.tools_workspace import clamp_int
+from core.tools_workspace import clamp_int, parse_bool
 
 
 def _init_thoughts_db(db_path: Path) -> sqlite3.Connection:
@@ -39,7 +40,7 @@ def register_reasoning_and_net_tools(registry: ToolRegistry, db_path: Path) -> N
         action = str(args.get("action") or "add").strip().lower()
         session = str(args.get("session") or "default").strip() or "default"
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        with _init_thoughts_db(db_path) as conn:
+        with contextlib.closing(_init_thoughts_db(db_path)) as conn:
             if action == "add":
                 thought = str(args.get("thought") or "").strip()
                 if not thought:
@@ -73,7 +74,7 @@ def register_reasoning_and_net_tools(registry: ToolRegistry, db_path: Path) -> N
     def regex_test(args: dict[str, Any]) -> dict[str, Any]:
         pattern = args.get("pattern")
         text = args.get("text")
-        ignore_case = bool(args.get("ignore_case", False))
+        ignore_case = parse_bool(args.get("ignore_case"), default=False)
         limit = clamp_int(args.get("limit"), default=25, minimum=1, maximum=100)
         if not isinstance(pattern, str) or not pattern or not isinstance(text, str):
             raise ToolError("Both non-empty pattern and text strings are required.")

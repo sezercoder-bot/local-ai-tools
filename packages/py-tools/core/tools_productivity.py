@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+import contextlib
 import difflib
 import math
 import operator
@@ -55,17 +56,33 @@ def _safe_eval_node(node: ast.AST) -> float | int:
     if isinstance(node, ast.BinOp) and type(node.op) in _BIN_OPS:
         left = _safe_eval_node(node.left)
         right = _safe_eval_node(node.right)
-        if isinstance(node.op, ast.Pow) and abs(right) > 1000:
-            raise ToolError("Exponent too large (max abs 1000).")
-        return _BIN_OPS[type(node.op)](left, right)
+        if isinstance(node.op, ast.Pow):
+            if abs(right) > 1000 or abs(left) > 1_000_000:
+                raise ToolError("Power operands too large (max base 1e6, max abs exponent 1000).")
+        try:
+            result = _BIN_OPS[type(node.op)](left, right)
+        except ZeroDivisionError as error:
+            raise ToolError("Division by zero in safe_calc.") from error
+        except OverflowError as error:
+            raise ToolError("Arithmetic overflow in safe_calc.") from error
+        if isinstance(result, float) and not math.isfinite(result):
+            raise ToolError("Calculation produced a non-finite result.")
+        return result
     if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in _SAFE_FUNCS:
         fn = _SAFE_FUNCS[node.func.id]
-        if node.func.id == "sum":
-            if len(node.args) != 1 or not isinstance(node.args[0], (ast.List, ast.Tuple)):
-                raise ToolError("sum() expects a list like sum([1, 2, 3]).")
-            return fn([_safe_eval_node(el) for el in node.args[0].elts])
-        evaluated = [_safe_eval_node(arg) for arg in node.args]
-        return fn(*evaluated)
+        try:
+            if node.func.id == "sum":
+                if len(node.args) != 1 or not isinstance(node.args[0], (ast.List, ast.Tuple)):
+                    raise ToolError("sum() expects a list like sum([1, 2, 3]).")
+                result = fn([_safe_eval_node(el) for el in node.args[0].elts])
+            else:
+                evaluated = [_safe_eval_node(arg) for arg in node.args]
+                result = fn(*evaluated)
+        except (ValueError, TypeError, OverflowError) as error:
+            raise ToolError(f"Math error in {node.func.id}(): {error}") from error
+        if isinstance(result, float) and not math.isfinite(result):
+            raise ToolError("Calculation produced a non-finite result.")
+        return result
     raise ToolError(
         "Unsupported expression in safe_calc.",
         hint="Use arithmetic (+, -, *, /, **, %), constants (pi, e), and functions (sqrt, log, round, min, max, sum).",
@@ -108,7 +125,7 @@ def register_productivity_tools(registry: ToolRegistry, root: Path, db_path: Pat
         if not key or not content:
             raise ToolError("Both key and content are required.", hint="Provide a short unique key and note text.")
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        with _init_db(db_path) as conn:
+        with contextlib.closing(_init_db(db_path)) as conn:
             conn.execute(
                 """
                 INSERT INTO memories (key, content, tags, updated_at)
@@ -126,7 +143,7 @@ def register_productivity_tools(registry: ToolRegistry, root: Path, db_path: Pat
     def memory_search(args: dict[str, Any]) -> dict[str, Any]:
         query = str(args.get("query") or "").strip()
         limit = clamp_int(args.get("limit"), default=5, minimum=1, maximum=30)
-        with _init_db(db_path) as conn:
+        with contextlib.closing(_init_db(db_path)) as conn:
             if query:
                 pattern = f"%{query}%"
                 rows = conn.execute(
@@ -150,7 +167,7 @@ def register_productivity_tools(registry: ToolRegistry, root: Path, db_path: Pat
     def task_board(args: dict[str, Any]) -> dict[str, Any]:
         action = str(args.get("action") or "list").strip().lower()
         now = datetime.now(timezone.utc).isoformat(timespec="seconds")
-        with _init_db(db_path) as conn:
+        with contextlib.closing(_init_db(db_path)) as conn:
             if action == "add":
                 title = str(args.get("title") or "").strip()
                 if not title:

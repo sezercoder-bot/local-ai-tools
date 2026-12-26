@@ -78,7 +78,14 @@ def register_extra_tools(registry: ToolRegistry, root: Path) -> None:
 
         headings = []
         toc_lines = []
+        in_fence = False
         for line_no, line in enumerate(target.read_text(encoding="utf-8-sig", errors="ignore").splitlines(), 1):
+            stripped = line.lstrip()
+            if stripped.startswith(("```", "~~~")):
+                in_fence = not in_fence
+                continue
+            if in_fence:
+                continue
             match = re.match(r"^(#{1,4})\s+(.+?)\s*$", line)
             if match:
                 level = len(match.group(1))
@@ -89,6 +96,7 @@ def register_extra_tools(registry: ToolRegistry, root: Path) -> None:
         return {
             "path": target.relative_to(root).as_posix(),
             "count": len(headings),
+            "truncated": len(headings) > 80,
             "headings": headings[:80],
             "toc_markdown": "\n".join(toc_lines[:80]),
         }
@@ -135,7 +143,19 @@ def register_extra_tools(registry: ToolRegistry, root: Path) -> None:
     def port_check(args: dict[str, Any]) -> dict[str, Any]:
         custom_port = args.get("port")
         if custom_port is not None:
-            parsed_port = clamp_int(custom_port, default=0, minimum=1, maximum=65535)
+            if isinstance(custom_port, bool):
+                raise ToolError("port must be an integer between 1 and 65535.")
+            if isinstance(custom_port, float) and not custom_port.is_integer():
+                raise ToolError("port must be an integer between 1 and 65535.")
+            try:
+                parsed_port = int(custom_port)
+            except (TypeError, ValueError) as error:
+                raise ToolError(f"Invalid port: {custom_port!r}", hint="Provide an integer port between 1 and 65535.") from error
+            if not (1 <= parsed_port <= 65535):
+                raise ToolError(
+                    f"Port out of range: {parsed_port}",
+                    hint="Provide a port number between 1 and 65535.",
+                )
             targets = [{"name": f"localhost:{parsed_port}", "port": parsed_port}]
         else:
             targets = KNOWN_LOCAL_LLM_PORTS

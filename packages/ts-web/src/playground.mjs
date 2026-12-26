@@ -107,7 +107,14 @@ const HTML = `<!doctype html>
       tools.filter(t => t.function.name.includes(q) || t.function.description.toLowerCase().includes(q)).forEach(t => {
         const div = document.createElement("div");
         div.className = "tool-item" + (active && active.function.name === t.function.name ? " active" : "");
-        div.innerHTML = '<div class="tool-name">' + t.function.name + '</div><div class="tool-desc">' + t.function.description + '</div>';
+        const nameEl = document.createElement("div");
+        nameEl.className = "tool-name";
+        nameEl.textContent = t.function.name;
+        const descEl = document.createElement("div");
+        descEl.className = "tool-desc";
+        descEl.textContent = t.function.description;
+        div.appendChild(nameEl);
+        div.appendChild(descEl);
         div.onclick = () => selectTool(t);
         box.appendChild(div);
       });
@@ -138,6 +145,8 @@ const HTML = `<!doctype html>
 </body>
 </html>`;
 
+const MAX_BODY_BYTES = 1_000_000;
+
 export function createPlaygroundServer() {
   return http.createServer(async (req, res) => {
     try {
@@ -152,9 +161,43 @@ export function createPlaygroundServer() {
       }
       if (req.method === "POST" && req.url === "/api/call") {
         let body = "";
-        for await (const chunk of req) body += chunk;
-        const parsed = JSON.parse(body || "{}");
-        const result = await runPython(["--call-tool", String(parsed.name || ""), "--args", String(parsed.args || "{}")]);
+        let totalBytes = 0;
+        for await (const chunk of req) {
+          totalBytes += Buffer.byteLength(chunk);
+          if (totalBytes > MAX_BODY_BYTES) {
+            res.writeHead(413, { "Content-Type": "application/json; charset=utf-8" });
+            return res.end(JSON.stringify({ ok: false, error: "Payload too large" }));
+          }
+          body += chunk;
+        }
+        let parsed;
+        try {
+          parsed = JSON.parse(body || "{}");
+        } catch (parseErr) {
+          res.writeHead(400, { "Content-Type": "application/json; charset=utf-8" });
+          return res.end(JSON.stringify({ ok: false, error: `Invalid JSON: ${parseErr.message}` }));
+        }
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          res.writeHead(400, { "Content-Type": "application/json; charset=utf-8" });
+          return res.end(JSON.stringify({ ok: false, error: "Request body must be a JSON object" }));
+        }
+        const toolName = typeof parsed.name === "string" ? parsed.name.trim() : "";
+        if (!toolName) {
+          res.writeHead(400, { "Content-Type": "application/json; charset=utf-8" });
+          return res.end(JSON.stringify({ ok: false, error: "Tool 'name' is required" }));
+        }
+        let serializedArgs = "{}";
+        if (parsed.args !== undefined && parsed.args !== null) {
+          if (typeof parsed.args === "string") {
+            serializedArgs = parsed.args;
+          } else if (typeof parsed.args === "object" && !Array.isArray(parsed.args)) {
+            serializedArgs = JSON.stringify(parsed.args);
+          } else {
+            res.writeHead(400, { "Content-Type": "application/json; charset=utf-8" });
+            return res.end(JSON.stringify({ ok: false, error: "'args' must be a JSON object or JSON string" }));
+          }
+        }
+        const result = await runPython(["--call-tool", toolName, "--args", serializedArgs]);
         res.writeHead(200, { "Content-Type": "application/json; charset=utf-8" });
         return res.end(JSON.stringify(result));
       }

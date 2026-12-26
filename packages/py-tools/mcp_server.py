@@ -26,14 +26,24 @@ def handle_rpc_message(message: dict[str, Any], registry: ToolRegistry) -> dict[
 
     msg_id = message.get("id")
     method = message.get("method")
-    params = message.get("params") or {}
+    raw_params = message.get("params")
 
-    if not isinstance(method, str):
+    if "jsonrpc" in message and message.get("jsonrpc") != "2.0":
+        return _error(msg_id, -32600, "Invalid Request: jsonrpc must be '2.0'")
+
+    if not isinstance(method, str) or not method.strip():
         return _error(msg_id, -32600, "Invalid Request: missing method")
 
     # Notifications (no id) do not receive a JSON-RPC response.
     if msg_id is None:
         return None
+
+    if raw_params is None:
+        params: dict[str, Any] = {}
+    elif isinstance(raw_params, dict):
+        params = raw_params
+    else:
+        return _error(msg_id, -32602, "Invalid params: expected JSON object")
 
     if method == "initialize":
         return _result(
@@ -54,13 +64,15 @@ def handle_rpc_message(message: dict[str, Any], registry: ToolRegistry) -> dict[
     if method == "tools/call":
         name = params.get("name")
         arguments = params.get("arguments", {})
-        if not isinstance(name, str) or not name:
+        if not isinstance(name, str) or not name.strip():
             return _error(msg_id, -32602, "Invalid params: tool 'name' is required")
+        if arguments is not None and not isinstance(arguments, (dict, str)):
+            return _error(msg_id, -32602, "Invalid params: 'arguments' must be an object or JSON string")
         outcome = registry.call(name, arguments)
         return _result(
             msg_id,
             {
-                "content": [{"type": "text", "text": json.dumps(outcome, ensure_ascii=False, indent=2)}],
+                "content": [{"type": "text", "text": json.dumps(outcome, ensure_ascii=False, indent=2, default=str)}],
                 "isError": not outcome.get("ok", False),
             },
         )
@@ -89,10 +101,13 @@ def serve_stdio(registry: ToolRegistry) -> int:
             if not isinstance(message, dict):
                 reply = _error(None, -32600, "Invalid Request: expected JSON object")
             else:
-                reply = handle_rpc_message(message, registry)
+                try:
+                    reply = handle_rpc_message(message, registry)
+                except Exception as error:  # pragma: no cover - defensive server boundary
+                    reply = _error(message.get("id"), -32603, f"Internal error: {error}")
         if reply is not None:
             try:
-                sys.stdout.write(json.dumps(reply, ensure_ascii=False) + "\n")
+                sys.stdout.write(json.dumps(reply, ensure_ascii=False, default=str) + "\n")
                 sys.stdout.flush()
             except BrokenPipeError:
                 return 0
@@ -110,6 +125,8 @@ def main(argv: list[str] | None = None) -> int:
         help="Tool profile to expose (smaller profiles improve 7B-8B local model accuracy)",
     )
     args = parser.parse_args(argv)
+    if not args.root.exists() or not args.root.is_dir():
+        parser.error(f"--root must be an existing directory: {args.root}")
     registry = build_default_registry(root_dir=args.root, memory_db=args.memory_db, profile=args.profile)
     return serve_stdio(registry)
 

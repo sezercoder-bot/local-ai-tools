@@ -241,6 +241,51 @@ def evaluate(ollama: Ollama, args: argparse.Namespace) -> CheckReport:
     return CheckReport("\n\n".join(report), passed == len(cases))
 
 
+@dataclass(frozen=True)
+class PipelineOutput:
+    json_text: str
+    exit_code: int
+
+
+def _import_py_tools():
+    py_tools_dir = str(Path(__file__).resolve().parent / "packages" / "py-tools")
+    if py_tools_dir not in sys.path:
+        sys.path.insert(0, py_tools_dir)
+    from core.pipeline import PipelineValidationError, load_pipeline_spec, run_pipeline
+    from core.tools import build_default_registry
+    return PipelineValidationError, load_pipeline_spec, run_pipeline, build_default_registry
+
+
+def run_pipeline_cmd(_ollama: Ollama, args: argparse.Namespace) -> PipelineOutput:
+    PipelineValidationError, load_pipeline_spec, run_pipeline, build_default_registry = _import_py_tools()
+    registry = build_default_registry(root_dir=args.root, memory_db=args.memory_db, profile=args.profile)
+    vars_override: dict | None = None
+    if args.vars is not None:
+        vars_override = json.loads(args.vars)
+    try:
+        if str(args.spec) == "-":
+            raw = sys.stdin.read()
+            try:
+                spec = json.loads(raw)
+            except ValueError as error:
+                raise PipelineValidationError(f"Invalid pipeline JSON from stdin: {error}") from error
+        else:
+            spec = load_pipeline_spec(args.spec)
+        trace = run_pipeline(
+            spec,
+            registry,
+            dry_run=args.dry_run,
+            vars_override=vars_override,
+            continue_on_error=args.continue_on_error,
+        )
+    except PipelineValidationError as error:
+        return PipelineOutput(json.dumps(error.to_dict(), ensure_ascii=False, indent=2), exit_code=2)
+    return PipelineOutput(
+        json.dumps(trace, ensure_ascii=False, indent=2, default=str),
+        exit_code=0 if trace.get("ok") else 1,
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--host", help="override the selected backend's server URL")
@@ -282,8 +327,22 @@ def main(argv: list[str] | None = None) -> int:
     evaluation.add_argument("model")
     evaluation.add_argument("file", type=Path)
     evaluation.set_defaults(handler=evaluate)
-    for command in (comparison, batch, listing, question, finder, csv_check, evaluation):
-        command.add_argument("--output", type=Path, help="save Markdown to a file")
+    pipe = commands.add_parser("pipeline", help="validate or run a declarative JSON tool pipeline (DAG)")
+    pipe.add_argument("spec", type=Path, help="path to JSON pipeline file (or '-' to read from stdin)")
+    pipe.add_argument("--root", type=Path, default=Path("."), help="workspace root directory (default: '.')")
+    pipe.add_argument("--memory-db", type=Path, default=None, help="SQLite file path for local memory")
+    pipe.add_argument(
+        "--profile",
+        choices=("all", "minimal", "coding", "data", "remote"),
+        default="all",
+        help="tool profile available to pipeline steps (default: all)",
+    )
+    pipe.add_argument("--dry-run", action="store_true", help="validate schema/DAG and print execution plan without running tools")
+    pipe.add_argument("--vars", default=None, help="JSON object of variable overrides for {{vars.*}}")
+    pipe.add_argument("--continue-on-error", action="store_true", help="continue after step failures when possible")
+    pipe.set_defaults(handler=run_pipeline_cmd)
+    for command in (comparison, batch, listing, question, finder, csv_check, evaluation, pipe):
+        command.add_argument("--output", type=Path, help="save output to a file")
     for command in (comparison, batch, question, evaluation):
         command.add_argument("--max-tokens", type=int, default=256, help="generation limit (default: 256)")
     args = parser.parse_args(argv)
@@ -307,12 +366,33 @@ def main(argv: list[str] | None = None) -> int:
                 parser.error("--model is required for embedding backends")
             if args.backend == "lexical" and (args.model or args.nomic_prefixes):
                 parser.error("--model and --nomic-prefixes require an embedding backend")
+        if args.handler is run_pipeline_cmd:
+            if not args.root.exists() or not args.root.is_dir():
+                parser.error(f"--root must be an existing directory: {args.root}")
+            if args.vars is not None:
+                try:
+                    loaded_vars = json.loads(args.vars)
+                except ValueError as error:
+                    parser.error(f"--vars must be valid JSON: {error}")
+                if not isinstance(loaded_vars, dict):
+                    parser.error("--vars must be a JSON object")
+            if args.output and str(args.spec) != "-":
+                same_path = args.output.resolve() == args.spec.resolve()
+                if same_path or (args.output.exists() and args.spec.exists() and args.output.samefile(args.spec)):
+                    parser.error("--output must differ from the input file")
         if args.handler in (check_csv, evaluate) and args.output:
             same_path = args.output.resolve() == args.file.resolve()
             if same_path or (args.output.exists() and args.file.exists() and args.output.samefile(args.file)):
                 parser.error("--output must differ from the input file")
         ollama = Ollama(args.host or "http://127.0.0.1:11434", args.timeout)
         result = args.handler(ollama, args)
+        if isinstance(result, PipelineOutput):
+            text = result.json_text + "\n"
+            if args.output:
+                args.output.write_text(text, encoding="utf-8")
+            else:
+                sys.stdout.write(text)
+            return result.exit_code
         markdown = (result.markdown if isinstance(result, CheckReport) else result) + "\n"
         if args.output:
             args.output.write_text(markdown, encoding="utf-8")

@@ -1,9 +1,9 @@
 {
   "name": "@local-ai-tools/ts-web",
-  "version": "0.2.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "TypeScript/Node.js web extraction, RAG chunking, and interactive EN/TR Local Tool Playground",
+  "description": "TypeScript/Node.js web extraction, RAG chunking, and interactive EN/TR Local Tool Playground with Pipeline Builder & Trace Viewer",
   "scripts": {
     "test": "node --test test/*.test.mjs",
     "playground": "node src/playground.mjs"

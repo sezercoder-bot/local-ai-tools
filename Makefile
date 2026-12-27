@@ -1,4 +1,4 @@
-.PHONY: test test-py test-go test-ts mcp tools playground remote doctor build-go go-stats
+.PHONY: test test-py test-go test-ts mcp tools playground remote doctor build-go go-stats go-hash go-pack pipeline
 
 test: test-py test-go test-ts
 
@@ -6,7 +6,7 @@ test-py:
 	pytest -v packages/py-tools/tests
 
 test-go:
-	cd packages/go-core && go test -v ./...
+	cd packages/go-core && go test -race -v ./...
 
 test-ts:
 	cd packages/ts-web && npm test
@@ -16,6 +16,9 @@ mcp:
 
 tools:
 	python3 packages/py-tools/agent_runner.py --list-tools
+
+pipeline:
+	python3 local_ai_tools.py pipeline examples/pipeline.json
 
 playground:
 	node packages/ts-web/src/playground.mjs
@@ -32,3 +35,9 @@ build-go:
 
 go-stats:
 	cd packages/go-core && go run ./cmd/lat-core stats --root ../..
+
+go-hash:
+	cd packages/go-core && go run ./cmd/lat-core hash-index --root ../..
+
+go-pack:
+	cd packages/go-core && go run ./cmd/lat-core pack-context --root ../.. --budget 4096

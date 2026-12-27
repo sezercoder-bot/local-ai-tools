@@ -1,0 +1,50 @@
+{
+  "name": "repo-health-audit",
+  "description": "Inspect the workspace tree, check README token budget, and compute a context safety margin.",
+  "vars": {
+    "target_doc": "README.md",
+    "context_window": 8192
+  },
+  "steps": [
+    {
+      "id": "tree",
+      "tool": "repo_tree",
+      "description": "Scan top-level workspace structure",
+      "args": {
+        "max_depth": 2,
+        "limit": 40
+      }
+    },
+    {
+      "id": "budget",
+      "tool": "prompt_budget",
+      "description": "Estimate token count for the target document",
+      "depends_on": ["tree"],
+      "when": "{{steps.tree.output.count}} > 0",
+      "args": {
+        "path": "{{vars.target_doc}}",
+        "context_window": "{{vars.context_window}}"
+      }
+    },
+    {
+      "id": "remaining_tokens",
+      "tool": "safe_calc",
+      "description": "Calculate remaining context budget after loading the document",
+      "depends_on": ["budget"],
+      "when": "{{steps.budget.output.fits_comfortably}} == true",
+      "args": {
+        "expression": "{{vars.context_window}} - {{steps.budget.output.estimated_tokens}}"
+      }
+    },
+    {
+      "id": "hash_doc",
+      "tool": "hash_file",
+      "description": "Compute SHA-256 fingerprint of the inspected document",
+      "depends_on": ["tree"],
+      "args": {
+        "path": "{{vars.target_doc}}",
+        "algorithm": "sha256"
+      }
+    }
+  ]
+}

@@ -80,11 +80,24 @@ A curated catalog of **40+ zero-dependency, local-model-friendly AI tools** acro
 
 > **Token-Protected Remote Control Gateway:** Run `make remote` (`packages/py-tools/remote_gateway.py`) to control your local AI models from your phone or another laptop over Tailscale / SSH / LAN with a mobile-friendly EN/TR UI and Bearer Token authentication.
 
-### 7. Hybrid Go & TypeScript Modules + Classic CLI
+### 7. Orchestration, MCP v2, Hybrid Go & TypeScript Modules + Classic CLI
 
-- **Go Fast Core (`packages/go-core`):** `lat-core tree`, `lat-core grep`, `lat-core stats` (fast `cloc`/`tokei` alternative).
-- **TypeScript / Node.js Web Layer (`packages/ts-web`):** `htmlToCleanText`, `extractLinks`, `chunkTextForContext` (overlapping RAG chunker), and the interactive EN/TR **Local Tool Playground** (`make playground` → `http://127.0.0.1:4173`).
-- **Classic CLI (`local_ai_tools.py`):** `inventory`, `compare`, `run`, `ask`, `search`, `csv-check`, `eval`.
+- **Declarative Tool Pipeline / DAG Runner (`packages/py-tools/core/pipeline.py`, `local_ai_tools.py pipeline`, `agent_runner.py --pipeline`):**
+  - Runs JSON DAG specs (`examples/pipeline.json`) with explicit `depends_on` and implicit `{{steps.<id>.output.<field>}}` / `{{vars.<key>}}` interpolation.
+  - Safe AST-based conditional execution (`when`), `--dry-run` DAG wave planner, strict schema & cycle detection (`a -> b -> a`), and structured JSON execution traces with per-step latency.
+- **MCP Server v2 (`packages/py-tools/mcp_server.py`):**
+  - Exposes `tools/list` & `tools/call` alongside `resources/list`, `resources/read`, `resources/templates/list`, `prompts/list`, and `prompts/get` (5 bilingual EN/TR workflow prompts: `code_review`, `repo_onboarding`, `debug_logs`, `data_profile`, `pipeline_design`).
+  - Live thread-safe in-memory per-tool telemetry (`calls`, `ok_count`, `error_count`, `error_rate`, `avg_latency_ms`, `p95_latency_ms`) exposed via the `lat://telemetry/metrics` MCP resource (plus optional `--enable-telemetry-tool`).
+- **Go Fast Core (`packages/go-core`):**
+  - `lat-core tree` — fast bounded directory tree
+  - `lat-core grep` — fast case-insensitive text search
+  - `lat-core stats` — fast `cloc`/`tokei` alternative
+  - `lat-core hash-index` — parallel goroutine directory SHA-256/SHA-1/MD5 indexer with deterministic aggregate `tree_hash`
+  - `lat-core pack-context` — token-budgeted, query-prioritized Markdown context packer strictly enforcing `--budget`
+- **TypeScript / Node.js Web Layer (`packages/ts-web`):**
+  - `htmlToCleanText`, `extractLinks`, `chunkTextForContext`, `validatePipelineDraft`, `buildTraceSummary`.
+  - Interactive EN/TR **Local Tool Playground v2** (`make playground` → `http://127.0.0.1:4173`) with Tool Explorer, Visual + JSON **Pipeline Builder**, and **Execution Trace Viewer** with per-step latency waterfalls.
+- **Classic CLI (`local_ai_tools.py`):** `inventory`, `compare`, `run`, `ask`, `search`, `csv-check`, `eval`, `pipeline`.
 
 ---
 
@@ -164,8 +177,19 @@ A curated catalog of **40+ zero-dependency, local-model-friendly AI tools** acro
 
 > **Token Korumalı Uzaktan Kontrol Ağ Geçidi:** `make remote` (`packages/py-tools/remote_gateway.py`) ile telefonundan veya başka bilgisayardan (Tailscale / SSH / LAN üzerinden) mobil uyumlu EN/TR arayüz ve Bearer Token güvenliğiyle yerel AI modellerini uzaktan yönetebilirsin.
 
-### 7. Hibrit Go & TypeScript Modülleri + Klasik CLI
+### 7. Orkestrasyon, MCP v2, Hibrit Go & TypeScript Modülleri + Klasik CLI
 
-- **Go Hızlı Çekirdek (`packages/go-core`):** `lat-core tree`, `lat-core grep`, `lat-core stats` (hızlı `cloc`/`tokei` alternatifi).
-- **TypeScript / Node.js Web Katmanı (`packages/ts-web`):** `htmlToCleanText`, `extractLinks`, `chunkTextForContext` (örtüşmeli RAG parçalayıcı) ve etkileşimli TR/EN **Local Tool Playground** (`make playground` → `http://127.0.0.1:4173`).
-- **Klasik CLI (`local_ai_tools.py`):** `inventory`, `compare`, `run`, `ask`, `search`, `csv-check`, `eval`.
+- **Bildirimsel Araç Pipeline / DAG Çalıştırıcı (`packages/py-tools/core/pipeline.py`, `local_ai_tools.py pipeline`, `agent_runner.py --pipeline`):**
+  - JSON DAG tanımlarıyla (`examples/pipeline.json`) çok adımlı iş akışları çalıştırır; `{{steps.<id>.output.<alan>}}` ve `{{vars.<anahtar>}}` değişken yerleştirmeyi destekler.
+  - Güvenli AST tabanlı koşullu çalıştırma (`when`), `--dry-run` dalga planlayıcı, şema & döngü (`cycle`) doğrulaması ve adım bazlı gecikmeli yapısal JSON izleme raporu üretir.
+- **MCP Sunucusu v2 (`packages/py-tools/mcp_server.py`):**
+  - `tools/*` yanında `resources/list`, `resources/read`, `resources/templates/list`, `prompts/list` ve `prompts/get` (EN/TR destekli 5 hazır istem: `code_review`, `repo_onboarding`, `debug_logs`, `data_profile`, `pipeline_design`) yöntemlerini destekler.
+  - Bellek içi araç başına canlı telemetri metriklerini (çağrı sayısı, ortalama/p95 gecikme, hata oranı) `lat://telemetry/metrics` MCP kaynağı (ve isteğe bağlı `--enable-telemetry-tool` aracı) üzerinden sunar.
+- **Go Hızlı Çekirdek (`packages/go-core`):**
+  - `lat-core tree`, `lat-core grep`, `lat-core stats` (hızlı `cloc`/`tokei` alternatifi)
+  - `lat-core hash-index` — paralel goroutine dizin SHA-256/SHA-1/MD5 indeksleyici ve deterministik `tree_hash`
+  - `lat-core pack-context` — token bütçesine sıkı uyan, sorgu öncelikli Markdown bağlam paketleyici
+- **TypeScript / Node.js Web Katmanı (`packages/ts-web`):**
+  - `htmlToCleanText`, `extractLinks`, `chunkTextForContext`, `validatePipelineDraft`, `buildTraceSummary`.
+  - Etkileşimli TR/EN **Local Tool Playground v2** (`make playground` → `http://127.0.0.1:4173`): Araç Gezgini, Görsel + JSON **Pipeline Oluşturucu** ve adım bazlı gecikmeli **İzleme Görüntüleyici**.
+- **Klasik CLI (`local_ai_tools.py`):** `inventory`, `compare`, `run`, `ask`, `search`, `csv-check`, `eval`, `pipeline`.

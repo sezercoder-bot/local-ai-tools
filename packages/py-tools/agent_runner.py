@@ -16,6 +16,7 @@ THIS_DIR = Path(__file__).resolve().parent
 if str(THIS_DIR) not in sys.path:
     sys.path.insert(0, str(THIS_DIR))
 
+from core.pipeline import PipelineValidationError, load_pipeline_spec, run_pipeline
 from core.registry import ToolRegistry
 from core.tools import build_default_registry
 
@@ -224,6 +225,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--list-tools", action="store_true", help="Print registered tools as JSON and exit")
     parser.add_argument("--call-tool", help="Directly invoke one tool by name without calling a model")
     parser.add_argument("--args", default="{}", help="JSON arguments for --call-tool")
+    parser.add_argument("--pipeline", help="Run a declarative JSON pipeline file (or '-' for stdin, or inline JSON object)")
+    parser.add_argument("--dry-run", action="store_true", help="Validate --pipeline and output execution plan without calling tools")
+    parser.add_argument("--vars", default=None, help="JSON object overriding pipeline vars for --pipeline")
+    parser.add_argument("--continue-on-error", action="store_true", help="Continue executing unaffected/fallback steps after a pipeline error")
     parser.add_argument("--bench", action="store_true", help="Run the 5-case local tool-calling benchmark")
     parser.add_argument("--backend", choices=("ollama", "openai"), default="ollama")
     parser.add_argument("--host", help="Server base URL (default: Ollama 11434 or OpenAI 8080)")
@@ -239,6 +244,16 @@ def main(argv: list[str] | None = None) -> int:
     if args.timeout <= 0:
         parser.error("--timeout must be greater than 0")
 
+    vars_override: dict[str, Any] | None = None
+    if args.vars is not None:
+        try:
+            loaded_vars = json.loads(args.vars)
+        except ValueError as error:
+            parser.error(f"--vars must be valid JSON: {error}")
+        if not isinstance(loaded_vars, dict):
+            parser.error("--vars must be a JSON object")
+        vars_override = loaded_vars
+
     registry = build_default_registry(root_dir=args.root, memory_db=args.memory_db, profile=args.profile)
 
     if args.list_tools:
@@ -249,6 +264,38 @@ def main(argv: list[str] | None = None) -> int:
         outcome = registry.call(args.call_tool, args.args)
         print(json.dumps(outcome, ensure_ascii=False, indent=2, default=str))
         return 0 if outcome.get("ok") else 1
+
+    if args.pipeline:
+        raw_pipe = args.pipeline.strip()
+        try:
+            if raw_pipe == "-":
+                text = sys.stdin.read()
+                try:
+                    spec = json.loads(text)
+                except ValueError as error:
+                    raise PipelineValidationError(f"Invalid pipeline JSON from stdin: {error}") from error
+            elif raw_pipe.startswith("{"):
+                try:
+                    spec = json.loads(raw_pipe)
+                except ValueError as error:
+                    raise PipelineValidationError(f"Invalid inline pipeline JSON: {error}") from error
+            else:
+                spec = load_pipeline_spec(Path(raw_pipe))
+            trace = run_pipeline(
+                spec,
+                registry,
+                dry_run=args.dry_run,
+                vars_override=vars_override,
+                continue_on_error=args.continue_on_error,
+            )
+        except PipelineValidationError as error:
+            print(json.dumps(error.to_dict(), ensure_ascii=False, indent=2))
+            return 2
+        except OSError as error:
+            print(json.dumps({"ok": False, "error": f"Failed to read pipeline: {error}"}, ensure_ascii=False, indent=2))
+            return 1
+        print(json.dumps(trace, ensure_ascii=False, indent=2, default=str))
+        return 0 if trace.get("ok") else 1
 
     default_host = "http://127.0.0.1:11434" if args.backend == "ollama" else "http://127.0.0.1:8080"
 
@@ -263,7 +310,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if not args.model or not args.prompt:
-        parser.error("--model and --prompt are required unless using --list-tools, --call-tool, or --bench")
+        parser.error("--model and --prompt are required unless using --list-tools, --call-tool, --pipeline, or --bench")
 
     try:
         answer = run_tool_loop(

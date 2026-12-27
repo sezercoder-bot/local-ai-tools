@@ -286,7 +286,7 @@ func printJSON(v any) {
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: lat-core <tree|grep|stats> [flags]")
+		fmt.Fprintln(os.Stderr, "usage: lat-core <tree|grep|stats|hash-index|pack-context> [flags]")
 		os.Exit(2)
 	}
 	switch os.Args[1] {
@@ -331,6 +331,44 @@ func main() {
 			os.Exit(2)
 		}
 		res, err := repoStats(*root)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			os.Exit(1)
+		}
+		printJSON(res)
+	case "hash-index":
+		cmd := flag.NewFlagSet("hash-index", flag.ExitOnError)
+		root := cmd.String("root", ".", "root directory to index")
+		algo := cmd.String("algo", "sha256", "hash algorithm: sha256, sha1, or md5")
+		workers := cmd.Int("workers", 0, "parallel hashing workers (0 = NumCPU)")
+		maxSize := cmd.Int64("max-size", 10*1024*1024, "maximum file size in bytes to hash")
+		limit := cmd.Int("limit", 5000, "maximum files to index")
+		ext := cmd.String("ext", "", "optional comma-separated extension filter (e.g. .go,.py)")
+		_ = cmd.Parse(os.Args[2:])
+		if cmd.NArg() > 0 {
+			fmt.Fprintf(os.Stderr, "unexpected arguments: %v\n", cmd.Args())
+			os.Exit(2)
+		}
+		res, err := hashIndex(*root, *algo, *workers, *maxSize, *limit, *ext)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "error: %v\n", err)
+			os.Exit(1)
+		}
+		printJSON(res)
+	case "pack-context":
+		cmd := flag.NewFlagSet("pack-context", flag.ExitOnError)
+		root := cmd.String("root", ".", "root directory to pack")
+		budget := cmd.Int("budget", 4096, "maximum estimated token budget")
+		charsPerToken := cmd.Float64("chars-per-token", 3.8, "estimated characters per token")
+		ext := cmd.String("ext", "", "optional comma-separated extension filter (e.g. .go,.py,.md)")
+		query := cmd.String("query", "", "optional relevance query to prioritize matching files")
+		maxFileBytes := cmd.Int64("max-file-bytes", 256*1024, "maximum single file size in bytes")
+		_ = cmd.Parse(os.Args[2:])
+		if cmd.NArg() > 0 {
+			fmt.Fprintf(os.Stderr, "unexpected arguments: %v\n", cmd.Args())
+			os.Exit(2)
+		}
+		res, err := packContext(*root, *budget, *charsPerToken, *ext, *query, *maxFileBytes)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			os.Exit(1)

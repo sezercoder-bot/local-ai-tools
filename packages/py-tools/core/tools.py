@@ -83,8 +83,13 @@ def build_default_registry(
     """Create a ToolRegistry preloaded with all 40 tools or a focused profile for smaller local models."""
 
     root = Path(root_dir).resolve()
+    normalized = (profile or "all").strip().lower()
+    if normalized != "all" and normalized not in TOOL_PROFILES:
+        valid = ", ".join(["all", *sorted(TOOL_PROFILES.keys())])
+        raise ValueError(f"Unknown tool profile '{profile}'. Choose one of: {valid}")
+
     db_path = Path(memory_db) if memory_db else Path(os.environ.get("LAT_MEMORY_DB", str(root / ".local-ai-memory.sqlite")))
-    registry = ToolRegistry()
+    registry = ToolRegistry(root_dir=root, profile=normalized)
     register_workspace_tools(registry, root)
     register_git_tools(registry, root)
     register_web_and_data_tools(registry, root)
@@ -94,10 +99,6 @@ def build_default_registry(
     register_extra_tools(registry, root)
     register_remote_llm_tools(registry)
 
-    normalized = (profile or "all").strip().lower()
     if normalized != "all":
-        if normalized not in TOOL_PROFILES:
-            valid = ", ".join(["all", *sorted(TOOL_PROFILES.keys())])
-            raise ValueError(f"Unknown tool profile '{profile}'. Choose one of: {valid}")
         registry.keep_only(TOOL_PROFILES[normalized])
     return registry

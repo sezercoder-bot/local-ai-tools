@@ -7,20 +7,22 @@
 
 ## English
 
-A toolkit for local AI models built with **Python, Go, and TypeScript**. Run standalone CLI utilities, connect **40 Python agent tools** through **MCP** or **Ollama / OpenAI-compatible tool calling**, or try the interactive **English and Turkish Web Playground**.
+A zero-dependency toolkit for local AI models built with **Python, Go, and TypeScript**. Run standalone CLI utilities and declarative **JSON DAG tool pipelines**, connect **40 Python agent tools** through **MCP v2** (`tools`, `resources`, `prompts`, live telemetry) or **Ollama / OpenAI-compatible tool calling**, accelerate scans/hashing/context packing with **Go `lat-core`**, or use the interactive **English and Turkish Web Playground v2** (with Pipeline Builder & Trace Viewer).
 
 [Tools & Agent Catalog](TOOLS_CATALOG.md) · [MCP Clients Catalog](MCP_CLIENTS_CATALOG.md) · [Prompts & Recipes](PROMPTS_AND_RECIPES.md) · [Upstream Models & Runtimes](CATALOG.md)
 
 ### Try it without a model
 
-From the repository root, use Python 3.10 or newer to check tool registration and read a file through the same runner used for model tool calls.
+From the repository root, use Python 3.10 or newer to check tool registration, read a file, or dry-run/execute a declarative multi-step DAG pipeline.
 
 ```sh
 python3 packages/py-tools/agent_runner.py --profile coding --list-tools
 python3 packages/py-tools/agent_runner.py --root . --profile coding --call-tool doc_read --args '{"path":"README.md","max_lines":8}'
+python3 local_ai_tools.py pipeline examples/pipeline.json --dry-run
+python3 local_ai_tools.py pipeline examples/pipeline.json
 ```
 
-The first command lists the available tool schemas as JSON. The second returns `"ok": true` and the first eight lines of this README. If the runner cannot find the file, check that you are in the cloned repository and that `--root` points to it.
+The first command lists the available tool schemas as JSON. The second returns `"ok": true` and the first eight lines of this README. The `pipeline` commands validate the DAG waves/conditions without side effects (`--dry-run`) and then execute the multi-step workflow with per-step latency traces. If the runner cannot find a file, check that you are in the cloned repository and that `--root` points to it.
 
 - To connect an MCP client, start with the [example configuration](shared/mcp-config.example.json).
 - To compare models on prompt quality and latency, use `compare` and `eval` below with the [reproducible model comparison cases](https://github.com/sezercoder-bot/ollama-models).
@@ -30,11 +32,12 @@ The first command lists the available tool schemas as JSON. The second returns `
 
 ```text
 local-ai-tools/
-├── local_ai_tools.py        # Classic standalone CLI (inventory, compare, run, ask, search, csv-check, eval)
+├── local_ai_tools.py        # Standalone CLI (inventory, compare, run, ask, search, csv-check, eval, pipeline)
+├── examples/pipeline.json   # Declarative multi-step DAG pipeline example
 ├── packages/
-│   ├── py-tools/            # Python: Local-friendly tool core + MCP stdio server + Ollama/OpenAI agent runner
-│   ├── go-core/             # Go: Fast zero-dependency repo/filesystem CLI (`lat-core`)
-│   └── ts-web/              # TypeScript/Node.js: Lightweight web text cleaner (base for browser automation & Web UI)
+│   ├── py-tools/            # Python: 40 local-friendly tools + DAG pipeline runner + MCP v2 server + telemetry
+│   ├── go-core/             # Go: Fast zero-dependency CLI (`lat-core`: tree, grep, stats, hash-index, pack-context)
+│   └── ts-web/              # TypeScript/Node.js: Web cleaner, RAG chunker, & EN/TR Playground v2 (Pipeline Builder + Trace Viewer)
 └── shared/
     ├── tool-contract.md     # Shared local-model tool design rules (bounded output, flat schemas, actionable hints)
     └── mcp-config.example.json
@@ -42,7 +45,7 @@ local-ai-tools/
 
 ### Local-Model Agent Tools (`packages/py-tools` — 40 Built-in Tools)
 
-Designed for 7B–32B local models with flat parameters, paginated output, and actionable error messages. The [Tools & Agent Catalog](TOOLS_CATALOG.md) also covers the Go and TypeScript tools.
+Designed for 7B–32B local models with flat parameters, paginated output, and actionable error messages. The [Tools & Agent Catalog](TOOLS_CATALOG.md) also covers the Pipeline Runner, MCP v2 resources/prompts/telemetry, Go, and TypeScript tools.
 
 | Category | Included Tools |
 | --- | --- |
@@ -53,7 +56,19 @@ Designed for 7B–32B local models with flat parameters, paginated output, and a
 | **Web, API & Data** | `web_read`, `web_links`, `http_inspect`, `json_query`, `csv_profile`, `sqlite_query`, `json_schema_infer` |
 | **Memory & Utilities** | `think_step` *(Sequential Thinking)*, `memory_save`, `memory_search`, `task_board`, `safe_calc`, `regex_test`, `text_diff`, `prompt_budget`, `time_now`, `log_tail`, `markdown_toc`, `hash_file`, `port_check` |
 
-#### Run as an MCP Server (LM Studio, Open WebUI, Cline, Claude Desktop, Antigravity)
+#### Declarative Multi-Step Tool Pipelines (DAG Runner)
+
+Chain tools deterministically with JSON specs supporting `depends_on`, `{{steps.<id>.output.<field>}}` & `{{vars.<key>}}` interpolation, safe AST-evaluated `when` conditions, `--dry-run`, cycle/schema validation, and structured JSON execution traces with per-step latency:
+
+```sh
+python3 local_ai_tools.py pipeline examples/pipeline.json --dry-run
+python3 local_ai_tools.py pipeline examples/pipeline.json --vars '{"target_doc": "README.md"}' --output trace.json
+python3 packages/py-tools/agent_runner.py --root . --pipeline examples/pipeline.json
+```
+
+#### Run as an MCP v2 Server (LM Studio, Open WebUI, Cline, Claude Desktop, Antigravity)
+
+Supports `tools/list`, `tools/call`, `resources/list`, `resources/read`, `resources/templates/list`, `prompts/list`, and `prompts/get`, plus live in-memory per-tool telemetry (`calls`, `avg_latency_ms`, `p95_latency_ms`, `error_rate`) exposed via the `lat://telemetry/metrics` MCP resource (and optional `--enable-telemetry-tool`):
 
 ```sh
 python3 packages/py-tools/mcp_server.py --root .
@@ -77,15 +92,23 @@ python3 packages/py-tools/agent_runner.py --backend ollama --model qwen2.5-coder
 python3 packages/py-tools/agent_runner.py --backend openai --host http://127.0.0.1:8080 --model local-coder --prompt "Find where eval cases are loaded."
 ```
 
-#### Go Fast Core, Web Playground, Remote Control & Doctor (`Makefile`)
+#### Go Fast Core, Web Playground v2, Remote Control & Doctor (`Makefile`)
 
 ```sh
 make doctor        # Inspect Python/Go/Node runtimes, open local AI ports, and ready commands
-make test          # Run Python + Go + Node.js tests together
+make test          # Run Python + Go (-race) + Node.js tests together
 make build-go      # Compile Go lat-core binary (auto-accelerates repo_tree & code_search)
-make playground    # Launch interactive EN/TR Web Playground on http://127.0.0.1:4173
+make playground    # Launch interactive EN/TR Web Playground v2 (Tools + Pipeline Builder + Trace Viewer) on http://127.0.0.1:4173
 make remote        # Launch token-protected Remote Control Gateway on http://127.0.0.1:4174
 make go-stats      # Fast Go repository line/file statistics
+make pipeline      # Run the example declarative DAG pipeline (examples/pipeline.json)
+```
+
+New Go `lat-core` v2 subcommands:
+
+```sh
+cd packages/go-core && go run ./cmd/lat-core hash-index --root ../.. --workers 4 --algo sha256
+cd packages/go-core && go run ./cmd/lat-core pack-context --root ../.. --budget 4096 --query "mcp telemetry"
 ```
 
 Focused profiles (`--profile minimal|coding|data|remote|all`) keep tool schemas compact for 7B–8B local models, and `--bench` benchmarks any Ollama or OpenAI-compatible model on 5 standard tool-calling tasks:
@@ -106,6 +129,7 @@ python3 packages/py-tools/agent_runner.py --bench --model qwen2.5-coder:7b
 | `search` | Ranked passages with source files and line numbers, using built-in word matching or an embedding backend |
 | `csv-check` | Offline CSV audit with source line numbers |
 | `eval` | Run explicit exact or substring checks against one Ollama model |
+| `pipeline` | Validate (`--dry-run`) or execute a declarative JSON tool DAG pipeline and emit a structured latency trace |
 
 #### Repeat a comparison
 
@@ -135,20 +159,22 @@ For a different server, put `--host http://127.0.0.1:11435` before the command. 
 
 ## Türkçe
 
-Yerel yapay zeka modelleri için **hibrit (Python + Go + TypeScript)** araç seti. Sıfır bağımlılıklı klasik CLI araçlarını, hem **MCP (Model Context Protocol)** hem de **Ollama / OpenAI-uyumlu tool calling** üzerinden çalışan **yerel modellere uyarlanmış ajan araçlarıyla** birleştirir.
+Yerel yapay zeka modelleri için **sıfır bağımlılıklı, hibrit (Python + Go + TypeScript)** araç seti. Klasik CLI araçlarını ve bildirimsel **JSON DAG pipeline** çalıştırıcısını, hem **MCP v2** (`tools`, `resources`, `prompts`, canlı telemetri) hem de **Ollama / OpenAI-uyumlu tool calling** üzerinden çalışan **40 yerel model ajan aracıyla**, hızlı **Go `lat-core`** çekirdeğiyle ve **TR/EN Web Playground v2** (Pipeline Oluşturucu + İzleme Görüntüleyici) ile birleştirir.
 
 [Araç ve Ajan Kataloğu](TOOLS_CATALOG.md) · [MCP İstemcileri Kataloğu](MCP_CLIENTS_CATALOG.md) · [Ajan Tarifleri ve İstemler](PROMPTS_AND_RECIPES.md) · [Model ve Çalışma Zamanı Kataloğu](CATALOG.md)
 
 ### Model indirmeden dene
 
-Depo kökünde Python 3.10 veya üzeriyle araç listesini gör ve bir dosyayı modelin de kullanacağı komut satırı aracı üzerinden oku.
+Depo kökünde Python 3.10 veya üzeriyle araç listesini gör, bir dosyayı oku veya bildirimsel bir çok adımlı DAG pipeline'ı dry-run / gerçek çalıştırma ile dene.
 
 ```sh
 python3 packages/py-tools/agent_runner.py --profile coding --list-tools
 python3 packages/py-tools/agent_runner.py --root . --profile coding --call-tool doc_read --args '{"path":"README.md","max_lines":8}'
+python3 local_ai_tools.py pipeline examples/pipeline.json --dry-run
+python3 local_ai_tools.py pipeline examples/pipeline.json
 ```
 
-İlk komut kullanılabilir araç şemalarını JSON olarak listeler. İkinci komut `"ok": true` ile bu README’nin ilk sekiz satırını döndürür. Dosya bulunamazsa klonladığın depoda olduğunu ve `--root` seçeneğinin o dizini gösterdiğini kontrol et.
+İlk komut kullanılabilir araç şemalarını JSON olarak listeler. İkinci komut `"ok": true` ile bu README’nin ilk sekiz satırını döndürür. `pipeline` komutları ise önce yan etkisiz DAG dalga/şema doğrulaması (`--dry-run`) yapar, ardından adım bazlı gecikmeli yapısal izleme çıktısıyla iş akışını çalıştırır. Dosya bulunamazsa klonladığın depoda olduğunu ve `--root` seçeneğinin o dizini gösterdiğini kontrol et.
 
 - Bir MCP istemcisini bağlamak için [örnek yapılandırmayla](shared/mcp-config.example.json) başla.
 - Modelleri yanıt doğruluğu ve gecikme açısından karşılaştırmak için aşağıdaki `compare` ve `eval` komutlarını [model karşılaştırma senaryolarıyla](https://github.com/sezercoder-bot/ollama-models) kullan.
@@ -158,11 +184,12 @@ python3 packages/py-tools/agent_runner.py --root . --profile coding --call-tool 
 
 ```text
 local-ai-tools/
-├── local_ai_tools.py        # Klasik tekil CLI (inventory, compare, run, ask, search, csv-check, eval)
+├── local_ai_tools.py        # Tekil CLI (inventory, compare, run, ask, search, csv-check, eval, pipeline)
+├── examples/pipeline.json   # Bildirimsel çok adımlı DAG pipeline örneği
 ├── packages/
-│   ├── py-tools/            # Python: Yerel model dostu araç çekirdeği + MCP sunucusu + Ollama/OpenAI runner
-│   ├── go-core/             # Go: Hızlı, sıfır bağımlılıklı dosya/dizin tarayıcı CLI (`lat-core`)
-│   └── ts-web/              # TypeScript/Node.js: Hafif web metin temizleyici (tarayıcı otomasyonu ve Web UI temeli)
+│   ├── py-tools/            # Python: 40 ajan aracı + DAG pipeline çalıştırıcı + MCP v2 sunucusu + telemetri
+│   ├── go-core/             # Go: Hızlı, sıfır bağımlılıklı CLI (`lat-core`: tree, grep, stats, hash-index, pack-context)
+│   └── ts-web/              # TypeScript/Node.js: Web temizleyici, RAG parçalayıcı & TR/EN Playground v2 (Pipeline + Trace)
 └── shared/
     ├── tool-contract.md     # 3 dil için ortak yerel model araç sözleşmesi (sınırlı çıktı, düz şema, yönlendirici hata)
     └── mcp-config.example.json
@@ -170,7 +197,7 @@ local-ai-tools/
 
 ### Yerel Modellere Uyarlanmış Ajan Araçları (`packages/py-tools` — 40 Hazır Araç)
 
-7B–32B boyutundaki yerel modeller için sade parametreler, sayfalı çıktı ve yol gösterici hata mesajlarıyla tasarlandı. [Araç ve Ajan Kataloğu](TOOLS_CATALOG.md) Go ve TypeScript araçlarını da kapsar.
+7B–32B boyutundaki yerel modeller için sade parametreler, sayfalı çıktı ve yol gösterici hata mesajlarıyla tasarlandı. [Araç ve Ajan Kataloğu](TOOLS_CATALOG.md) Pipeline Çalıştırıcı, MCP v2 kaynak/istem/telemetri, Go ve TypeScript araçlarını da kapsar.
 
 | Kategori | Dahil Edilen Araçlar |
 | --- | --- |
@@ -181,7 +208,19 @@ local-ai-tools/
 | **Web, API & Veri** | `web_read`, `web_links`, `http_inspect`, `json_query`, `csv_profile`, `sqlite_query`, `json_schema_infer` |
 | **Hafıza & Yardımcılar** | `think_step` *(Sequential Thinking)*, `memory_save`, `memory_search`, `task_board`, `safe_calc`, `regex_test`, `text_diff`, `prompt_budget`, `time_now`, `log_tail`, `markdown_toc`, `hash_file`, `port_check` |
 
-#### MCP Sunucusu Olarak Çalıştır (LM Studio, Open WebUI, Cline, Claude Desktop, Antigravity)
+#### Bildirimsel Çok Adımlı Araç Pipeline'ları (DAG Çalıştırıcı)
+
+`depends_on`, `{{steps.<id>.output.<alan>}}` & `{{vars.<anahtar>}}` değişken yerleştirme, güvenli AST tabanlı `when` koşulları, `--dry-run`, döngü/şema doğrulaması ve adım bazlı gecikmeli yapısal JSON izleme raporlarıyla araçları zincirle:
+
+```sh
+python3 local_ai_tools.py pipeline examples/pipeline.json --dry-run
+python3 local_ai_tools.py pipeline examples/pipeline.json --vars '{"target_doc": "README.md"}' --output trace.json
+python3 packages/py-tools/agent_runner.py --root . --pipeline examples/pipeline.json
+```
+
+#### MCP v2 Sunucusu Olarak Çalıştır (LM Studio, Open WebUI, Cline, Claude Desktop, Antigravity)
+
+`tools/list`, `tools/call` yanında `resources/list`, `resources/read`, `resources/templates/list`, `prompts/list` ve `prompts/get` yöntemlerini ve `lat://telemetry/metrics` MCP kaynağı (ve isteğe bağlı `--enable-telemetry-tool`) üzerinden araç başına canlı bellek içi telemetriyi (çağrı sayısı, ortalama/p95 gecikme, hata oranı) destekler:
 
 ```sh
 python3 packages/py-tools/mcp_server.py --root .
@@ -205,15 +244,23 @@ python3 packages/py-tools/agent_runner.py --backend ollama --model qwen2.5-coder
 python3 packages/py-tools/agent_runner.py --backend openai --host http://127.0.0.1:8080 --model local-coder --prompt "Eval senaryolarının nerede yüklendiğini bul."
 ```
 
-#### Go Hızlı Çekirdek, Web Playground, Uzaktan Kontrol & Doktor (`Makefile`)
+#### Go Hızlı Çekirdek, Web Playground v2, Uzaktan Kontrol & Doktor (`Makefile`)
 
 ```sh
 make doctor        # Python/Go/Node sürümleri, açık yerel AI portları ve hazır komutlar
-make test          # Python + Go + Node.js testlerini tek komutla çalıştır
+make test          # Python + Go (-race) + Node.js testlerini tek komutla çalıştır
 make build-go      # Go lat-core binary'sini derle (repo_tree ve code_search'ü otomatik hızlandırır)
-make playground    # Etkileşimli TR/EN Web Playground başlat (http://127.0.0.1:4173)
+make playground    # Etkileşimli TR/EN Web Playground v2 başlat (Araçlar + Pipeline Oluşturucu + İzleme) — http://127.0.0.1:4173
 make remote        # Token korumalı Uzaktan Kontrol Ağ Geçidi başlat (http://127.0.0.1:4174)
 make go-stats      # Go ile hızlı repo satır/dosya istatistikleri
+make pipeline      # Örnek bildirimsel DAG pipeline'ı çalıştır (examples/pipeline.json)
+```
+
+Yeni Go `lat-core` v2 alt komutları:
+
+```sh
+cd packages/go-core && go run ./cmd/lat-core hash-index --root ../.. --workers 4 --algo sha256
+cd packages/go-core && go run ./cmd/lat-core pack-context --root ../.. --budget 4096 --query "mcp telemetry"
 ```
 
 7B–8B küçük modeller için odaklı araç profilleri (`--profile minimal|coding|data|remote|all`) ve 5 görevlik yerel model tool-calling benchmark'ı (`--bench`):
@@ -234,6 +281,7 @@ python3 packages/py-tools/agent_runner.py --bench --model qwen2.5-coder:7b
 | `search` | Kelime eşleşmesine veya anlam benzerliğine göre sıralanmış metin parçaları, kaynak dosya ve satır numaraları |
 | `csv-check` | CSV dosyasını çevrimdışı denetler ve bulguları kaynak satırıyla verir |
 | `eval` | Ollama modelinin yanıtını tam veya kısmi metin eşleşmesiyle kontrol eder |
+| `pipeline` | Bildirimsel JSON araç DAG pipeline'ını doğrular (`--dry-run`) veya çalıştırıp adım bazlı gecikmeli izleme JSON'u üretir |
 
 #### Karşılaştırmayı tekrarla
 
